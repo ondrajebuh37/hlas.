@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>Pravidla</h1>
+<p class="lead"><strong>Komunita rozhoduje o popularitě. Pravidla rozhodují o přípustnosti. Popularita nerozhoduje o pravdě.</strong></p>
+<p>hlas. je otevřený prostor pro názory ze všech stran. Obsah neodstraňujeme kvůli politickému názoru, nepopularitě, zápornému skóre ani počtu nahlášení. Odstraňujeme pouze obsah, který porušuje následující pravidla nebo zákon.</p>
+<ol class="rules">
+{{range rules}}<li id="{{.ID}}"><strong>{{.ID}} {{.Title}}.</strong> {{.Text}}</li>
+{{end}}
+</ol>
+<h2>Co není důvodem k odstranění</h2>
+<ul>
+<li>nesouhlas s názorem, kritika, satira, ostrý tón,</li>
+<li>menšinový nebo nepopulární postoj,</li>
+<li>záporné skóre,</li>
+<li>vysoký počet nahlášení – ten ovlivňuje jen pořadí kontroly.</li>
+</ul>
+<h2>Jak probíhá moderace</h2>
+<ol>
+<li>Kdokoli může obsah <strong>nahlásit</strong> a zvolit důvod.</li>
+<li>Hlášení ke stejnému obsahu se seskupí do jednoho <strong>případu</strong>; opakované hlášení z jednoho prohlížeče se nezapočítá.</li>
+<li>Priorita kontroly vychází ze závažnosti a počtu hlášení. Jediné závažné hlášení (výhrůžky, násilí, soukromé údaje) se posuzuje přednostně, bez čekání na další.</li>
+<li>Volitelně může AI navrhnout kategorii. <strong>AI nic neodstraňuje</strong> a nerozhoduje.</li>
+<li>O každém případu rozhoduje <strong>člověk</strong> a rozhodnutí zdůvodní. U odstraněného obsahu se zobrazí pravidlo a odůvodnění.</li>
+<li>Autor i oznamovatel mohou do 6 měsíců jednou požádat o <strong>přezkum</strong>; rozhoduje jiný moderátor.</li>
+</ol>
+<p>Hromadné nahlašování nepohodlného obsahu je samo o sobě porušením pravidla P1 a systém na něj moderátory upozorňuje.</p>
+<p class="muted small">Pracovní návrh vyžadující odbornou právní kontrolu.</p>
+{{end}}

@@ -1,0 +1,54 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h1 class="vh">Příspěvek</h1>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{template "post" (dict "P" .Post "CSRF" $csrf "Back" .Back)}}
+
+{{if eq .Post.Status "removed"}}
+<section class="box">
+<h2>Odůvodnění moderace</h2>
+<p><strong>Pravidlo:</strong> {{ruleTitle .Post.RemovalRule}}</p>
+<p><strong>Důvod:</strong> {{.Post.RemovalWhy}}</p>
+{{with .Case}}<p><a href="/pripad/{{.ID}}">Případ #{{.ID}}</a>, rozhodnuto {{date .DecidedAt}}.</p>{{end}}
+{{if .CanAppeal}}<p>Jste autorem? Můžete <a href="/pripad/{{.Case.ID}}">požádat o přezkum</a>.</p>{{end}}
+</section>
+{{end}}
+
+{{if .Own}}
+<form method="post" action="/p/{{.Post.ID}}/smazat" class="inline own" data-confirm="Opravdu smazat příspěvek? Text bude nevratně odstraněn.">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<button class="link">Smazat můj příspěvek</button>
+</form>
+{{end}}
+
+<section id="komentare" class="comments">
+<h2>{{len .Comments}} {{plural (len .Comments) "komentář" "komentáře" "komentářů"}}</h2>
+{{range .Comments}}
+<article class="comment" id="k{{.ID}}">
+<p class="meta">{{if .Nickname}}<span class="nick">{{.Nickname}}</span> <span class="trip">#{{.Tripcode}}</span>{{else}}<span class="nick anon">anonym</span>{{end}}
+· <a href="#k{{.ID}}"><time datetime="{{iso .CreatedAt}}">{{ago .CreatedAt}}</time></a>
+{{if .IsTest}}· <strong class="testlabel">TESTOVACÍ DATA</strong>{{end}}</p>
+{{if eq .Status "visible"}}
+<p class="body">{{body .Body}}</p>
+<p class="actions small"><a href="/nahlasit?k={{.ID}}" rel="nofollow">Nahlásit</a>
+{{if .Own}}<form method="post" action="/k/{{.ID}}/smazat" class="inline" data-confirm="Opravdu smazat komentář?"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="link">Smazat</button></form>{{end}}</p>
+{{else if eq .Status "removed"}}
+<p class="removed">Odstraněno moderací podle pravidla {{ruleTitle .RemovalRule}}: {{.RemovalReason}}</p>
+{{else}}
+<p class="removed">Smazáno autorem.</p>
+{{end}}
+</article>
+{{end}}
+
+{{if eq .Post.Status "visible"}}
+<form method="post" action="/p/{{.Post.ID}}/komentar" class="comment-form">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<p class="hp"><label>Nevyplňujte <input name="web" tabindex="-1" autocomplete="off"></label></p>
+<p><label for="ktext">Komentář</label>
+<textarea id="ktext" name="text" rows="3" maxlength="2000" required></textarea></p>
+<p><label for="kprezdivka">Přezdívka <span class="muted">(nepovinná)</span></label>
+<input id="kprezdivka" name="prezdivka" maxlength="30" autocomplete="nickname" placeholder="anonym"></p>
+<p><button class="primary">Odeslat komentář</button></p>
+</form>
+{{end}}
+</section>
+{{end}}{{end}}

@@ -1,0 +1,13 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h1>Hledat</h1>
+<form method="get" action="/hledat" role="search" class="search">
+<label for="q" class="vh">Hledaný výraz</label>
+<input id="q" name="q" type="search" value="{{.Query}}" maxlength="100" placeholder="Hledat v příspěvcích">
+<button>Hledat</button>
+</form>
+{{if .Query}}
+<p class="muted small">Výsledky jsou řazeny od nejnovějších. Diakritika se nerozlišuje.</p>
+{{range .Posts}}{{template "post" (dict "P" . "CSRF" $csrf "Back" $.Data.Back)}}{{else}}<p class="empty">Nic nenalezeno.</p>{{end}}
+{{template "pager" (dict "Page" .Page "More" .More "Base" (printf "/hledat?q=%s&" (urlquery .Query)))}}
+{{end}}
+{{end}}{{end}}

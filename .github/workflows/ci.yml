@@ -1,0 +1,57 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: vet
+        run: go vet ./...
+      - name: unit and integration tests
+        run: go test -race -count=1 ./...
+      - name: build (amd64 + arm64)
+        run: |
+          CGO_ENABLED=0 go build -o hlas ./cmd/hlas
+          CGO_ENABLED=0 GOARCH=arm64 go build -o /dev/null ./cmd/hlas
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: install playwright
+        run: |
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: browser tests
+        run: make e2e
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build -t hlas .
+      - name: smoke test
+        run: |
+          docker run -d --name h -p 8080:8080 hlas
+          sleep 2
+          curl -fsS http://127.0.0.1:8080/healthz

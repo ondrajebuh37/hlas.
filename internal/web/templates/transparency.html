@@ -1,0 +1,28 @@
+{{define "content"}}{{with .Data}}
+<h1>Transparentnost</h1>
+<p>Souhrnné údaje o obsahu a moderaci od spuštění. Neobsahují žádné osobní údaje. Testovací data nejsou započtena.</p>
+<table>
+<caption>Přehled</caption>
+<tbody>
+<tr><th scope="row">Příspěvky</th><td>{{.Posts}}</td></tr>
+<tr><th scope="row">Komentáře</th><td>{{.Comments}}</td></tr>
+<tr><th scope="row">Otevřené případy</th><td>{{.CasesOpen}}</td></tr>
+<tr><th scope="row">Rozhodnuté případy</th><td>{{.CasesDecided}}</td></tr>
+<tr><th scope="row">Z toho obsah odstraněn</th><td>{{.Removed}}</td></tr>
+<tr><th scope="row">Z toho obsah ponechán</th><td>{{.Kept}}</td></tr>
+<tr><th scope="row">Žádosti o přezkum</th><td>{{.Appeals}}</td></tr>
+<tr><th scope="row">Změněná rozhodnutí po přezkumu</th><td>{{.AppealsReversed}}</td></tr>
+</tbody>
+</table>
+{{$bc := .ByCategory}}
+<table>
+<caption>Případy podle nahlášené kategorie</caption>
+<tbody>{{range categories}}<tr><th scope="row">{{.Label}}</th><td>{{index $bc .ID}}</td></tr>{{end}}</tbody>
+</table>
+{{$rr := .RemovedByRule}}
+<table>
+<caption>Odstranění podle pravidla</caption>
+<tbody>{{range rules}}<tr><th scope="row">{{.ID}} {{.Title}}</th><td>{{index $rr .ID}}</td></tr>{{end}}</tbody>
+</table>
+<p class="muted small">Všechna rozhodnutí činí lidé. Volitelný AI modul pouze navrhuje pořadí kontroly a nikdy nic neodstraňuje.</p>
+{{end}}{{end}}

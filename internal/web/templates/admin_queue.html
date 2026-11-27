@@ -1,0 +1,26 @@
+{{define "content"}}{{with .Data}}
+<h1>Fronta případů</h1>
+<nav class="sorts" aria-label="Stav">
+{{$s := .Status}}
+<a href="/admin?stav=open"{{if eq $s "open"}} aria-current="page"{{end}}>Otevřené</a>
+<a href="/admin?stav=appealed"{{if eq $s "appealed"}} aria-current="page"{{end}}>Přezkum</a>
+<a href="/admin?stav=decided"{{if eq $s "decided"}} aria-current="page"{{end}}>Rozhodnuté</a>
+<a href="/admin?stav=closed"{{if eq $s "closed"}} aria-current="page"{{end}}>Uzavřené</a>
+</nav>
+{{if .Cases}}
+<table>
+<thead><tr><th scope="col">#</th><th scope="col">Priorita</th><th scope="col">Kategorie</th><th scope="col">Hlášení</th><th scope="col">AI návrh</th><th scope="col">Signály</th><th scope="col">Vytvořeno</th></tr></thead>
+<tbody>
+{{range .Cases}}<tr>
+<td><a href="/admin/case/{{.ID}}">#{{.ID}}</a></td>
+<td>{{.Priority}}</td>
+<td>{{catLabel .Category}}</td>
+<td>{{.ReportCount}}</td>
+<td>{{if .AIModel}}{{if eq .AIModel "error"}}chyba{{else}}{{catLabel .AICategory}} ({{pct .AIConfidence}}){{end}}{{else}}–{{end}}</td>
+<td>{{if .Coordination}}<strong>možná koordinace</strong> {{end}}{{if .PriorKeep}}dříve ponecháno{{end}}</td>
+<td>{{date .CreatedAt}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">Žádné případy.</p>{{end}}
+{{end}}{{end}}

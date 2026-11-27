@@ -1,0 +1,89 @@
+{{define "content"}}{{$csrf := .AdminCSRF}}{{with .Data}}{{$c := .Case}}
+<h1>Případ #{{$c.ID}}</h1>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+<dl class="facts">
+<dt>Stav</dt><dd>{{$c.Status}}</dd>
+<dt>Obsah</dt><dd><a href="/p/{{.PostID}}{{if eq $c.TargetType "comment"}}#k{{$c.TargetID}}{{end}}">{{$c.TargetType}} {{$c.TargetID}}</a></dd>
+<dt>Kategorie</dt><dd>{{catLabel $c.Category}}</dd>
+<dt>Priorita</dt><dd>{{$c.Priority}}</dd>
+<dt>Hlášení</dt><dd>{{$c.ReportCount}} (váha {{f1 $c.Weight}})</dd>
+{{if $c.Coordination}}<dt>Upozornění</dt><dd><strong>Možné koordinované nahlašování</strong> – mnoho hlášení v krátkém čase. Rozhodujte pouze podle obsahu.</dd>{{end}}
+{{if $c.PriorKeep}}<dt>Upozornění</dt><dd>Stejný obsah byl již dříve posouzen a ponechán.</dd>{{end}}
+</dl>
+
+<h2>Nahlášený obsah</h2>
+<p class="muted small">Text je zobrazen jako prostý text. Neklikejte na odkazy bez potřeby.</p>
+<pre class="content">{{.Body}}{{with .URL}}
+Odkaz: {{.}}{{end}}</pre>
+
+<h2>AI předběžná klasifikace</h2>
+{{if $c.AIModel}}
+{{if eq $c.AIModel "error"}}<p>{{$c.AIReason}}</p>{{else}}
+<dl class="facts">
+<dt>Kategorie</dt><dd>{{catLabel $c.AICategory}}</dd>
+<dt>Jistota</dt><dd>{{pct $c.AIConfidence}}</dd>
+<dt>Pravidlo</dt><dd>{{ruleTitle $c.AIRule}}</dd>
+<dt>Doporučená priorita</dt><dd>{{$c.AIPriority}}</dd>
+<dt>Odůvodnění</dt><dd>{{$c.AIReason}}</dd>
+<dt>Model / prompt</dt><dd>{{$c.AIModel}} / {{$c.AIPrompt}}</dd>
+</dl>
+<p class="muted small">AI je pouze pomůcka. Není arbitrem zákonnosti a nemůže nic odstranit.</p>
+{{end}}
+{{else}}<p class="muted">AI modul není zapnutý nebo ještě neproběhl.</p>{{end}}
+
+<h2>Hlášení</h2>
+<table>
+<thead><tr><th scope="col">Čas</th><th scope="col">Kategorie</th><th scope="col">Stáří identity</th><th scope="col">Odůvodnění</th><th scope="col">Kontakt</th></tr></thead>
+<tbody>{{range .Reports}}<tr><td>{{date .CreatedAt}}</td><td>{{catLabel .Category}}</td><td>{{if lt .Age 3600}}&lt; 1 h{{else if lt .Age 86400}}&lt; 1 den{{else}}≥ 1 den{{end}}</td><td>{{.Note}}</td><td>{{.Contact}}</td></tr>{{end}}</tbody>
+</table>
+
+{{if eq $c.Status "open"}}
+<h2>Rozhodnutí</h2>
+<form method="post" action="/admin/case/{{$c.ID}}/rozhodnuti">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<fieldset><legend>Výsledek</legend>
+<label class="radio"><input type="radio" name="rozhodnuti" value="keep" required> Ponechat – pravidla nebyla porušena</label>
+<label class="radio"><input type="radio" name="rozhodnuti" value="remove"> Odstranit</label>
+</fieldset>
+<p><label for="pravidlo">Porušené pravidlo (při odstranění)</label>
+<select id="pravidlo" name="pravidlo"><option value="">–</option>{{$dr := .DefaultRule}}{{range rules}}<option value="{{.ID}}"{{if eq .ID $dr}} selected{{end}}>{{.ID}} {{.Title}}</option>{{end}}</select></p>
+<p><label for="oduvodneni">Odůvodnění (veřejné)</label><textarea id="oduvodneni" name="oduvodneni" rows="3" required minlength="5"></textarea></p>
+<p class="muted small">Nesouhlas, nepopularita ani počet hlášení nejsou důvodem k odstranění.</p>
+<p><button class="primary">Uložit rozhodnutí</button></p>
+</form>
+{{else}}
+<h2>Rozhodnutí</h2>
+<p>{{$c.Decision}} {{ruleTitle $c.DecisionRule}} – {{$c.DecisionReason}} ({{index .Names $c.DecidedBy}}, {{date $c.DecidedAt}})</p>
+{{end}}
+
+{{if eq $c.Status "appealed"}}
+<h2>Přezkum</h2>
+<blockquote class="quoted">{{$c.AppealText}}</blockquote>
+{{if .CanAppeal}}
+<form method="post" action="/admin/case/{{$c.ID}}/prezkum">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<fieldset><legend>Výsledek přezkumu</legend>
+<label class="radio"><input type="radio" name="vysledek" value="upheld" required> Potvrdit původní rozhodnutí</label>
+<label class="radio"><input type="radio" name="vysledek" value="reversed"> Změnit rozhodnutí</label>
+</fieldset>
+<p><label for="aoduvodneni">Odůvodnění (veřejné)</label><textarea id="aoduvodneni" name="oduvodneni" rows="3" required minlength="5"></textarea></p>
+<p><button class="primary">Uložit přezkum</button></p>
+</form>
+{{else}}<p class="muted">Přezkum musí rozhodnout jiný moderátor s rolí admin než ten, kdo rozhodl původně.</p>{{end}}
+{{end}}
+
+{{if and (eq $c.Status "closed") (eq $c.Decision "keep") (eq $c.AppealDecision "reversed")}}
+<h2>Odstranit po přezkumu</h2>
+<form method="post" action="/admin/case/{{$c.ID}}/odstranit">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<p><label for="rpravidlo">Pravidlo</label><select id="rpravidlo" name="pravidlo" required>{{range rules}}<option value="{{.ID}}">{{.ID}} {{.Title}}</option>{{end}}</select></p>
+<p><label for="roduvodneni">Odůvodnění (veřejné)</label><textarea id="roduvodneni" name="oduvodneni" rows="2" required></textarea></p>
+<p><button class="primary">Odstranit obsah</button></p>
+</form>
+{{end}}
+
+{{if .Log}}
+<h2>Auditní záznam</h2>
+<ul>{{range .Log}}<li>{{date .At}} – {{.Moderator}}: {{.Action}} {{.Rule}} – {{.Reason}}</li>{{end}}</ul>
+{{end}}
+{{end}}{{end}}

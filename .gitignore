@@ -1,0 +1,18 @@
+# local data and secrets — never commit
+data/
+*.db
+*.db-wal
+*.db-shm
+*.key
+.env
+.env.*
+!.env.example
+backups/
+
+# build output
+/hlas
+/dist/
+node_modules/
+tests/e2e/out/
+*.out
+*.test

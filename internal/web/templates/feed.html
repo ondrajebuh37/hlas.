@@ -1,0 +1,28 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h1 class="vh">hlas. – {{if .Topic}}{{topic .Topic}}{{else}}všechny příspěvky{{end}}</h1>
+<details class="compose" id="napsat">
+<summary>Napsat příspěvek</summary>
+{{template "composeForm" (dict "CSRF" $csrf "D" (dict "Text" "" "URL" "" "Nick" "" "Topic" .Topic))}}
+</details>
+
+<nav class="sorts" aria-label="Řazení">
+{{$cur := .Sort}}{{$topic := .Topic}}
+{{range sorts}}<a href="/?razeni={{.ID}}{{if $topic}}&amp;tema={{$topic}}{{end}}"{{if eq .ID $cur}} aria-current="page"{{end}}>{{.Label}}</a>
+{{end}}
+</nav>
+<form method="get" action="/" class="filter">
+<input type="hidden" name="razeni" value="{{.Sort}}">
+<label for="f-tema" class="vh">Téma</label>
+<select id="f-tema" name="tema" data-autosubmit>
+<option value="">Všechna témata</option>
+{{range topics}}<option value="{{.ID}}"{{if eq .ID $topic}} selected{{end}}>{{.Label}}</option>{{end}}
+</select>
+<button>Zobrazit</button>
+</form>
+{{if or (eq .Sort "den") (eq .Sort "tyden") (eq .Sort "mesic")}}<p class="muted small">Žebříčky obsahují jen příspěvky se zveřejněným skóre. <a href="/algoritmus">Proč?</a></p>{{end}}
+
+{{range .Posts}}{{template "post" (dict "P" . "CSRF" $csrf "Back" $.Data.Back)}}{{else}}
+<p class="empty">Zatím tu nic není.{{if eq .Sort "nove"}} <a href="/napsat">Napište první příspěvek.</a>{{end}}</p>
+{{end}}
+{{template "pager" (dict "Page" .Page "More" .More "Base" (printf "/?razeni=%s&tema=%s&" .Sort .Topic))}}
+{{end}}{{end}}

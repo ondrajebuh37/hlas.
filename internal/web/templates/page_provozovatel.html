@@ -1,0 +1,16 @@
+{{define "content"}}{{with .Data}}
+<h1>Provozovatel a financování</h1>
+{{if .OperatorName}}
+<dl class="facts">
+<dt>Provozovatel</dt><dd>{{.OperatorName}}</dd>
+{{with .OperatorID}}<dt>IČO</dt><dd>{{.}}</dd>{{end}}
+{{with .OperatorAddress}}<dt>Sídlo / adresa</dt><dd>{{.}}</dd>{{end}}
+{{with .OperatorEmail}}<dt>Kontakt (i pro orgány a oznámení podle DSA)</dt><dd><a href="mailto:{{.}}">{{.}}</a></dd>{{end}}
+</dl>
+{{else}}
+<p class="notice">Údaje o provozovateli nejsou vyplněny. Provozovatel je musí nastavit (proměnné OPERATOR_NAME, OPERATOR_ADDRESS, OPERATOR_ID, OPERATOR_EMAIL) před veřejným spuštěním.</p>
+{{end}}
+<h2>Financování a vlastnictví</h2>
+<p>{{if .Funding}}{{.Funding}}{{else}}Informace o financování dosud nebyly zveřejněny.{{end}}</p>
+<p>hlas. nemá reklamy, neprodává data a nepřijímá placené zvýhodnění obsahu. Zdrojový kód je otevřený pod licencí AGPL-3.0: <a href="{{.SourceURL}}">{{.SourceURL}}</a>.</p>
+{{end}}{{end}}

@@ -1,0 +1,5 @@
+{{define "content"}}
+<h1>Napsat příspěvek</h1>
+{{with .Data.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{template "composeForm" (dict "CSRF" .CSRF "D" .Data)}}
+{{end}}

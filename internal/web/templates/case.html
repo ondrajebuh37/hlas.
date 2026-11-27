@@ -1,0 +1,32 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$c := .Case}}
+<h1>Případ #{{$c.ID}}</h1>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{if .Done}}<p class="notice" role="status">Žádost o přezkum byla přijata. Posoudí ji jiný moderátor než ten, kdo rozhodl původně.</p>{{end}}
+<dl class="facts">
+<dt>Obsah</dt><dd><a href="/p/{{.PostID}}{{if eq $c.TargetType "comment"}}#k{{$c.TargetID}}{{end}}">{{if eq $c.TargetType "comment"}}komentář{{else}}příspěvek{{end}}</a></dd>
+<dt>Nahlášeno jako</dt><dd>{{catLabel $c.Category}}</dd>
+<dt>Stav</dt><dd>{{if eq $c.Status "open"}}čeká na posouzení{{else if eq $c.Status "decided"}}rozhodnuto{{else if eq $c.Status "appealed"}}probíhá přezkum{{else}}uzavřeno po přezkumu{{end}}</dd>
+{{if $c.Decision}}
+<dt>Rozhodnutí</dt><dd>{{if eq $c.Decision "remove"}}odstraněno podle pravidla {{ruleTitle $c.DecisionRule}}{{else}}ponecháno – porušení pravidel nebylo shledáno{{end}} ({{date $c.DecidedAt}})</dd>
+<dt>Odůvodnění</dt><dd>{{$c.DecisionReason}}</dd>
+<dt>Rozhodl</dt><dd>člověk – moderátor (rozhodnutí nebylo automatizované)</dd>
+{{end}}
+{{if $c.AppealDecision}}
+<dt>Přezkum</dt><dd>{{if eq $c.AppealDecision "upheld"}}rozhodnutí potvrzeno{{else}}rozhodnutí změněno{{end}} ({{date $c.AppealDecidedAt}})</dd>
+<dt>Odůvodnění přezkumu</dt><dd>{{$c.AppealReason}}</dd>
+{{end}}
+</dl>
+{{if .CanAppeal}}
+<section class="box">
+<h2>Požádat o přezkum</h2>
+<p class="muted">O přezkum lze požádat jednou, do 6 měsíců od rozhodnutí. Posoudí jej jiný moderátor.</p>
+<form method="post" action="/pripad/{{$c.ID}}/prezkum">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<p><label for="atext">Proč by mělo být rozhodnutí změněno?</label>
+<textarea id="atext" name="text" rows="4" minlength="10" maxlength="2000" required></textarea></p>
+<p><button class="primary">Odeslat žádost</button></p>
+</form>
+</section>
+{{end}}
+<p class="muted small">Mimosoudní řešení sporů a další možnosti ochrany práv popisují <a href="/podminky">podmínky</a>.</p>
+{{end}}{{end}}

@@ -1,0 +1,29 @@
+{{define "content"}}
+<h1>Ochrana soukromí</h1>
+<p class="notice">Pracovní návrh vyžadující odbornou právní kontrolu. Nejde o potvrzení souladu s GDPR.</p>
+<p>hlas. nemá uživatelské účty, reklamy, analytické ani sledovací skripty a nenačítá nic z cizích serverů. Neukládáme IP adresy, typ prohlížeče, polohu ani historii prohlížení.</p>
+
+<h2>Co ukládáme</h2>
+<table>
+<thead><tr><th scope="col">Údaj</th><th scope="col">Proč</th><th scope="col">Jak dlouho</th></tr></thead>
+<tbody>
+<tr><td>Text příspěvků a komentářů, odkaz, přezdívka, téma, čas</td><td>To je samotný obsah, který zveřejňujete.</td><td>Do smazání autorem nebo moderací.</td></tr>
+<tr><td>Cookie <code>h</code> s náhodným identifikátorem prohlížeče</td><td>Aby šlo hlasovat jednou za prohlížeč, změnit hlas a smazat vlastní příspěvek. Nastavuje se až při první akci (hlas, příspěvek, komentář, hlášení).</td><td>V prohlížeči až 400 dní; na serveru se samotný identifikátor neukládá.</td></tr>
+<tr><td>Odvozené klíče (HMAC) u hlasů, příspěvků a hlášení</td><td>Ověření „tohle je můj hlas/příspěvek“. Pro každý příspěvek je klíč jiný, takže z databáze nelze poskládat, jak jeden prohlížeč hlasoval.</td><td>Hlasy po dobu existence příspěvku.</td></tr>
+<tr><td>Hlášení: kategorie, odůvodnění, stáří identifikátoru prohlížeče</td><td>Posouzení hlášení a ochrana proti koordinovanému nahlašování.</td><td>Po dobu existence případu.</td></tr>
+<tr><td>Nepovinný kontakt oznamovatele</td><td>Informování o výsledku formálního oznámení.</td><td>180 dní, poté automaticky smazán.</td></tr>
+<tr><td>Obsah odstraněný moderací</td><td>Možnost přezkumu a vyřízení zákonných žádostí.</td><td>Nejméně 180 dní od rozhodnutí, poté se text smaže.</td></tr>
+</tbody>
+</table>
+<p>IP adresa se drží pouze v operační paměti pro omezení rychlosti požadavků (nejdéle hodinu) a nikam se nezapisuje.</p>
+
+<h2>Anonymita a její meze</h2>
+<p>Bez přezdívky jste anonymní vůči ostatním uživatelům. <strong>Absolutní anonymitu neslibujeme:</strong> provozovatel serveru, poskytovatel hostingu nebo síťový prostředník (např. CDN) technicky vidí IP adresy při přenosu, a orgány veřejné moci mohou v zákonných případech požadovat součinnost. Ukládáme ale co nejméně, takže je co nejméně co vydat.</p>
+<h2>Kompromis: jeden hlas na prohlížeč, ne na člověka</h2>
+<p>Bez účtů a bez sledování nelze zaručit jeden hlas na osobu. Kdo smaže cookies, může hlasovat znovu. Zneužití omezujeme limity: nové identifikátory z jedné sítě lze vytvářet jen omezenou rychlostí. Tento kompromis volíme vědomě ve prospěch soukromí.</p>
+
+<h2>Vaše práva</h2>
+<p>Vlastní příspěvek nebo komentář můžete kdykoli smazat z prohlížeče, ve kterém jste jej napsali. Protože nemáme účty, nedokážeme vás jinak spolehlivě ověřit; jiné žádosti (přístup, oprava, výmaz, námitka) posílejte na kontakt uvedený u <a href="/provozovatel">provozovatele</a>. Máte právo podat stížnost u Úřadu pro ochranu osobních údajů (uoou.gov.cz).</p>
+<p>Správce: viz <a href="/provozovatel">provozovatel</a>. Právní základ: oprávněný zájem na provozu služby a plnění právních povinností (moderace nezákonného obsahu). Cookie <code>h</code> je nezbytná pro funkci, o kterou žádáte, proto nevyžaduje souhlas.</p>
+<p>Podrobnou technickou dokumentaci obsahuje <a href="{{.Data.SourceURL}}/blob/main/PRIVACY.md">PRIVACY.md</a>.</p>
+{{end}}

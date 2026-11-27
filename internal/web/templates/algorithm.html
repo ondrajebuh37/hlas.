@@ -1,0 +1,36 @@
+{{define "content"}}{{with .Data}}
+<h1>Algoritmus</h1>
+<p>Všechna pravidla řazení jsou stejná pro všechny čtenáře i všechny příspěvky. Nepoužíváme personalizaci, historii čtení, politické preference ani osobní charakteristiky. Kompletní popis včetně vzorců a testovacích scénářů je v souboru <a href="{{$.Cfg.SourceURL}}/blob/main/ALGORITHM.md">ALGORITHM.md</a>.</p>
+<p><strong>Popularita není ukazatelem pravdivosti.</strong> Záporné skóre nikdy nezpůsobí odstranění příspěvku.</p>
+
+<h2>Skóre</h2>
+<p><code>skóre = hlasy pro − hlasy proti</code>. Svůj hlas můžete kdykoli změnit nebo opětovným stiskem odebrat.</p>
+
+<h2>Skryté skóre</h2>
+<p>Nový příspěvek má skóre skryté, aby první hlasy neovlivňovaly ty další (tzv. efekt stáda). Skóre se zveřejní, jakmile příspěvek získá alespoň <strong>{{.Threshold}}</strong> platných hlasů (pro i proti dohromady). Jednou zveřejněné skóre se znovu neskrývá.</p>
+<p>Dokud je skóre skryté, nikde se nezobrazuje ani neovlivňuje pořadí: v řazení „Relevantní“ se počítá jako 0 a do žebříčků „Nejlepší“ se příspěvek nedostane.</p>
+
+<h3>Adaptivní hranice <span class="muted">(experimentální parametry)</span></h3>
+<ul>
+<li>První týden provozu: hranice {{.Min}} hlasů.</li>
+<li>Poté: <code>hranice = min({{.Max}}, max({{.Min}}, ⌈{{.Alpha}} × m⌉))</code>, kde <em>m</em> je průměrný počet hlasů na příspěvek za posledních 7 dní; po prvním měsíci průměr sedmidenní a třicetidenní hodnoty.</li>
+<li>Přepočet nejvýše jednou denně; denní změna nejvýše o {{pct .Step}} předchozí hodnoty.</li>
+</ul>
+{{if .History}}
+<table>
+<caption>Historie hranice (posledních 30 dní)</caption>
+<thead><tr><th scope="col">Den</th><th scope="col">Hranice</th><th scope="col">Průměr 7 dní</th><th scope="col">Průměr 30 dní</th></tr></thead>
+<tbody>{{range .History}}<tr><td>{{.Day}}</td><td>{{.Value}}</td><td>{{f1 .Mean7}}</td><td>{{f1 .Mean30}}</td></tr>{{end}}</tbody>
+</table>
+{{end}}
+
+<h2>Řazení</h2>
+<dl>
+<dt>Nejnovější</dt><dd>Čistě chronologicky. Výchozí pohled; obsahuje všechny zveřejněné příspěvky.</dd>
+<dt>Relevantní</dt><dd><code>log10(max(|s|,1)) × znaménko(s) + (čas − epocha) / {{f1 .HalfLife}} h</code>. Skóre 10 má stejnou váhu jako {{f1 .HalfLife}} hodin novosti. Skryté skóre se počítá jako 0, takže nové příspěvky nejsou pohřbeny dřív, než je kdokoli uvidí.</dd>
+<dt>Nejlepší dnes / týden / měsíc</dt><dd>Příspěvky se zveřejněným skóre za posledních 24 hodin / 7 / 30 dní, seřazené podle skóre.</dd>
+</dl>
+
+<h2>Jeden hlas na prohlížeč, ne na člověka</h2>
+<p>hlas. nemá účty. Hlas je vázán na náhodný identifikátor v cookie prohlížeče. Kdo smaže cookies nebo použije jiný prohlížeč, může hlasovat znovu. Zneužití omezujeme limity rychlosti, ale <strong>nezaručujeme jeden hlas na osobu</strong>. Podrobnosti v <a href="/soukromi">zásadách ochrany soukromí</a>.</p>
+{{end}}{{end}}

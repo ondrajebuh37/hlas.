@@ -1,0 +1,33 @@
+[Unit]
+Description=hlas.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=hlas
+Group=hlas
+WorkingDirectory=/var/lib/hlas
+EnvironmentFile=/etc/hlas/env
+ExecStart=/usr/local/bin/hlas
+Restart=always
+RestartSec=2
+# hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/hlas
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+# Caddy obtains and renews HTTPS certificates automatically (Let's Encrypt).
+# Replace hlas.example.cz with your domain.
+hlas.example.cz {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+	# Caddy appends the client IP to X-Forwarded-For; run hlas with HLAS_TRUST_PROXY=xff.
+	log {
+		# Access logs would contain IP addresses. hlas. stores none, so we
+		# keep the proxy from writing them too.
+		output discard
+	}
+}
