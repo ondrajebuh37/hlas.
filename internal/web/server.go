@@ -14,10 +14,12 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/hlas-cz/hlas/internal/locale"
 	"github.com/hlas-cz/hlas/internal/mod"
 	"github.com/hlas-cz/hlas/internal/store"
 )
@@ -40,6 +42,9 @@ type Config struct {
 	OperatorID      string // IČO
 	OperatorEmail   string
 	Funding         string
+
+	Countries locale.Set // enabled national spaces
+	GeoHeader string     // country header from a trusted proxy, e.g. CF-IPCountry
 
 	MaxConcurrent int
 }
@@ -69,6 +74,9 @@ func New(cfg Config, st *store.Store, secret []byte, mailer *mod.Mailer, classif
 	}
 	if cfg.MaxConcurrent == 0 {
 		cfg.MaxConcurrent = 1024
+	}
+	if cfg.Countries.Default.Code == "" {
+		cfg.Countries = locale.NewSet("CZ")
 	}
 	if cfg.SourceURL == "" {
 		cfg.SourceURL = "https://github.com/hlas-cz/hlas"
@@ -156,6 +164,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /pripad/{id}", s.handleCasePublic)
 	mux.HandleFunc("POST /pripad/{id}/prezkum", s.handleAppeal)
 	mux.HandleFunc("GET /hledat", s.handleSearch)
+	mux.HandleFunc("GET /zeme", s.handleCountries)
+	mux.HandleFunc("POST /zeme", s.handleSetCountry)
 	mux.HandleFunc("GET /algoritmus", s.handleAlgorithm)
 	mux.HandleFunc("GET /transparentnost", s.handleTransparency)
 	for slug := range staticPages {
@@ -210,9 +220,14 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 
 func (s *Server) rateLimitAll(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/static/") && !s.limits.allow("req", clientKey(r, s.cfg.TrustProxy)) {
-			w.Header().Set("Retry-After", "60")
-			http.Error(w, "Příliš mnoho požadavků. Zkuste to prosím za chvíli.", http.StatusTooManyRequests)
+		ip := clientKey(r, s.cfg.TrustProxy)
+		if !s.limits.allow("req", ip) {
+			retry := 60
+			if until, ok := s.limits.banned("req", ip); ok {
+				retry = int(until.Sub(s.now()).Seconds()) + 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(retry))
+			http.Error(w, "Příliš mnoho požadavků. Zkuste to prosím později.", http.StatusTooManyRequests)
 			return
 		}
 		next.ServeHTTP(w, r)

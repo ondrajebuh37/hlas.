@@ -1,5 +1,5 @@
 {{define "content"}}{{$csrf := .AdminCSRF}}{{with .Data}}{{$c := .Case}}
-<h1>Případ #{{$c.ID}}</h1>
+<h1 class="title">Případ #{{$c.ID}}</h1>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 <dl class="facts">
 <dt>Stav</dt><dd>{{$c.Status}}</dd>
@@ -12,7 +12,7 @@
 </dl>
 
 <h2>Nahlášený obsah</h2>
-<p class="muted small">Text je zobrazen jako prostý text. Neklikejte na odkazy bez potřeby.</p>
+<p class="mut sm">Text je zobrazen jako prostý text. Neklikejte na odkazy bez potřeby.</p>
 <pre class="content">{{.Body}}{{with .URL}}
 Odkaz: {{.}}{{end}}</pre>
 
@@ -27,9 +27,9 @@ Odkaz: {{.}}{{end}}</pre>
 <dt>Odůvodnění</dt><dd>{{$c.AIReason}}</dd>
 <dt>Model / prompt</dt><dd>{{$c.AIModel}} / {{$c.AIPrompt}}</dd>
 </dl>
-<p class="muted small">AI je pouze pomůcka. Není arbitrem zákonnosti a nemůže nic odstranit.</p>
+<p class="mut sm">AI je pouze pomůcka. Není arbitrem zákonnosti a nemůže nic odstranit.</p>
 {{end}}
-{{else}}<p class="muted">AI modul není zapnutý nebo ještě neproběhl.</p>{{end}}
+{{else}}<p class="mut">AI modul není zapnutý nebo ještě neproběhl.</p>{{end}}
 
 <h2>Hlášení</h2>
 <table>
@@ -48,8 +48,8 @@ Odkaz: {{.}}{{end}}</pre>
 <p><label for="pravidlo">Porušené pravidlo (při odstranění)</label>
 <select id="pravidlo" name="pravidlo"><option value="">–</option>{{$dr := .DefaultRule}}{{range rules}}<option value="{{.ID}}"{{if eq .ID $dr}} selected{{end}}>{{.ID}} {{.Title}}</option>{{end}}</select></p>
 <p><label for="oduvodneni">Odůvodnění (veřejné)</label><textarea id="oduvodneni" name="oduvodneni" rows="3" required minlength="5"></textarea></p>
-<p class="muted small">Nesouhlas, nepopularita ani počet hlášení nejsou důvodem k odstranění.</p>
-<p><button class="primary">Uložit rozhodnutí</button></p>
+<p class="mut sm">Nesouhlas, nepopularita ani počet hlášení nejsou důvodem k odstranění.</p>
+<p><button class="pill inv">Uložit rozhodnutí</button></p>
 </form>
 {{else}}
 <h2>Rozhodnutí</h2>
@@ -67,9 +67,9 @@ Odkaz: {{.}}{{end}}</pre>
 <label class="radio"><input type="radio" name="vysledek" value="reversed"> Změnit rozhodnutí</label>
 </fieldset>
 <p><label for="aoduvodneni">Odůvodnění (veřejné)</label><textarea id="aoduvodneni" name="oduvodneni" rows="3" required minlength="5"></textarea></p>
-<p><button class="primary">Uložit přezkum</button></p>
+<p><button class="pill inv">Uložit přezkum</button></p>
 </form>
-{{else}}<p class="muted">Přezkum musí rozhodnout jiný moderátor s rolí admin než ten, kdo rozhodl původně.</p>{{end}}
+{{else}}<p class="mut">Přezkum musí rozhodnout jiný moderátor s rolí admin než ten, kdo rozhodl původně.</p>{{end}}
 {{end}}
 
 {{if and (eq $c.Status "closed") (eq $c.Decision "keep") (eq $c.AppealDecision "reversed")}}
@@ -78,7 +78,7 @@ Odkaz: {{.}}{{end}}</pre>
 <input type="hidden" name="csrf" value="{{$csrf}}">
 <p><label for="rpravidlo">Pravidlo</label><select id="rpravidlo" name="pravidlo" required>{{range rules}}<option value="{{.ID}}">{{.ID}} {{.Title}}</option>{{end}}</select></p>
 <p><label for="roduvodneni">Odůvodnění (veřejné)</label><textarea id="roduvodneni" name="oduvodneni" rows="2" required></textarea></p>
-<p><button class="primary">Odstranit obsah</button></p>
+<p><button class="pill inv">Odstranit obsah</button></p>
 </form>
 {{end}}
 

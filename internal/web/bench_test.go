@@ -16,7 +16,7 @@ func benchEnv(b *testing.B, posts int) *env {
 	e := newEnv(t)
 	e.srv.limits.rules = map[string]rule{}
 	for i := 0; i < posts; i++ {
-		e.st.CreatePost(store.NewPost{Category: "diskuse", Body: fmt.Sprintf("Příspěvek %d s běžným textem pro měření výkonu.", i), AuthorKey: []byte("a"), Nonce: []byte("n")})
+		e.st.CreatePost(store.NewPost{Country: "CZ", Body: fmt.Sprintf("Příspěvek %d s běžným textem pro měření výkonu.", i), AuthorKey: []byte("a"), Nonce: []byte("n")})
 	}
 	return e
 }

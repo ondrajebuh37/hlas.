@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}
-<h1>Děkujeme, hlášení přijato</h1>
+<h1 class="title">Děkujeme, hlášení přijato</h1>
 {{if .Duplicate}}<p>Tento obsah jste již nahlásili. Hlášení je stále v řešení.</p>{{end}}
 <p>Hlášení je součástí případu <a href="/pripad/{{.CaseID}}">#{{.CaseID}}</a>. Na této adrese uvidíte rozhodnutí a jeho odůvodnění. Posoudí jej člověk.</p>
 <p>Obsah zůstává dostupný, dokud moderátor nerozhodne. Hlášení samo o sobě nic neodstraňuje.</p>

@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}
-<h1>Transparentnost</h1>
+<h1 class="title">Transparentnost</h1>
 <p>Souhrnné údaje o obsahu a moderaci od spuštění. Neobsahují žádné osobní údaje. Testovací data nejsou započtena.</p>
 <table>
 <caption>Přehled</caption>
@@ -24,5 +24,5 @@
 <caption>Odstranění podle pravidla</caption>
 <tbody>{{range rules}}<tr><th scope="row">{{.ID}} {{.Title}}</th><td>{{index $rr .ID}}</td></tr>{{end}}</tbody>
 </table>
-<p class="muted small">Všechna rozhodnutí činí lidé. Volitelný AI modul pouze navrhuje pořadí kontroly a nikdy nic neodstraňuje.</p>
+<p class="mut sm">Všechna rozhodnutí činí lidé. Volitelný AI modul pouze navrhuje pořadí kontroly a nikdy nic neodstraňuje.</p>
 {{end}}{{end}}

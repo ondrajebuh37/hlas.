@@ -391,6 +391,7 @@ func (s *Store) Decide(caseID, moderatorID int64, decision, rule, reason string)
 		caseID, moderatorID, "decide:"+decision, rule, reason, now); err != nil {
 		return err
 	}
+	defer s.invalidateFeeds()
 	return tx.Commit()
 }
 
@@ -468,6 +469,7 @@ func (s *Store) DecideAppeal(caseID, moderatorID int64, outcome, reason string) 
 		caseID, moderatorID, "appeal:"+outcome, reason, now); err != nil {
 		return err
 	}
+	defer s.invalidateFeeds()
 	return tx.Commit()
 }
 
@@ -493,6 +495,7 @@ func (s *Store) RemoveAfterAppeal(caseID, moderatorID int64, rule, reason string
 		caseID, moderatorID, rule, reason, s.now()); err != nil {
 		return err
 	}
+	defer s.invalidateFeeds()
 	return tx.Commit()
 }
 

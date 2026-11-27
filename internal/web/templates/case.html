@@ -1,5 +1,5 @@
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}{{$c := .Case}}
-<h1>Případ #{{$c.ID}}</h1>
+<h1 class="title">Případ #{{$c.ID}}</h1>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{if .Done}}<p class="notice" role="status">Žádost o přezkum byla přijata. Posoudí ji jiný moderátor než ten, kdo rozhodl původně.</p>{{end}}
 <dl class="facts">
@@ -17,16 +17,16 @@
 {{end}}
 </dl>
 {{if .CanAppeal}}
-<section class="box">
+<section class="note">
 <h2>Požádat o přezkum</h2>
-<p class="muted">O přezkum lze požádat jednou, do 6 měsíců od rozhodnutí. Posoudí jej jiný moderátor.</p>
+<p class="mut">O přezkum lze požádat jednou, do 6 měsíců od rozhodnutí. Posoudí jej jiný moderátor.</p>
 <form method="post" action="/pripad/{{$c.ID}}/prezkum">
 <input type="hidden" name="csrf" value="{{$csrf}}">
 <p><label for="atext">Proč by mělo být rozhodnutí změněno?</label>
 <textarea id="atext" name="text" rows="4" minlength="10" maxlength="2000" required></textarea></p>
-<p><button class="primary">Odeslat žádost</button></p>
+<p><button class="pill inv">Odeslat žádost</button></p>
 </form>
 </section>
 {{end}}
-<p class="muted small">Mimosoudní řešení sporů a další možnosti ochrany práv popisují <a href="/podminky">podmínky</a>.</p>
+<p class="mut sm">Mimosoudní řešení sporů a další možnosti ochrany práv popisují <a href="/podminky">podmínky</a>.</p>
 {{end}}{{end}}

@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/hlas-cz/hlas/internal/rank"
 )
@@ -106,29 +107,39 @@ func (s *Store) Vote(postID int64, voterKey []byte, value int) (VoteResult, erro
 }
 
 // MyVotes returns the reader's own votes for a set of posts. keys maps post
-// id to that reader's voter key for the post.
+// id to that reader's voter key for the post. One query for the whole page.
 func (s *Store) MyVotes(keys map[int64][]byte) (map[int64]int, error) {
-	out := map[int64]int{}
+	out := make(map[int64]int, len(keys))
 	if len(keys) == 0 {
 		return out, nil
 	}
-	stmt, err := s.r.Prepare(`SELECT value FROM votes WHERE post_id = ? AND voter_key = ?`)
+	var b strings.Builder
+	args := make([]any, 0, 2*len(keys))
+	b.WriteString(`SELECT post_id, value FROM votes WHERE (post_id, voter_key) IN (VALUES `)
+	i := 0
+	for id, k := range keys {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(`(?,?)`)
+		args = append(args, id, k)
+		i++
+	}
+	b.WriteByte(')')
+	rows, err := s.r.Query(b.String(), args...)
 	if err != nil {
 		return nil, err
 	}
-	defer stmt.Close()
-	for id, k := range keys {
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
 		var v int
-		err := stmt.QueryRow(id, k).Scan(&v)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
+		if err := rows.Scan(&id, &v); err != nil {
 			return nil, err
 		}
 		out[id] = v
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // Threshold returns today's reveal threshold, computing it at most once per

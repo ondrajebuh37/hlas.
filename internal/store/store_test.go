@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func key(s string) []byte { return []byte(s) }
 
 func mkPost(t *testing.T, s *Store, body string) int64 {
 	t.Helper()
-	id, err := s.CreatePost(NewPost{Category: "diskuse", Body: body, AuthorKey: key("a"), Nonce: key("n")})
+	id, err := s.CreatePost(NewPost{Country: "CZ", Body: body, AuthorKey: key("a"), Nonce: key("n")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,11 +45,11 @@ func TestCreateAndDuplicate(t *testing.T) {
 	if err != nil || p.Body != "Ahoj světe" || p.ScorePublic {
 		t.Fatalf("bad post %+v %v", p, err)
 	}
-	if _, err := s.CreatePost(NewPost{Category: "diskuse", Body: "  ahoj   SVĚTE ", AuthorKey: key("b"), Nonce: key("n")}); !errors.Is(err, ErrDuplicate) {
+	if _, err := s.CreatePost(NewPost{Country: "CZ", Body: "  ahoj   SVĚTE ", AuthorKey: key("b"), Nonce: key("n")}); !errors.Is(err, ErrDuplicate) {
 		t.Fatalf("expected duplicate, got %v", err)
 	}
 	c.t = c.t.Add(25 * time.Hour)
-	if _, err := s.CreatePost(NewPost{Category: "diskuse", Body: "ahoj světe", AuthorKey: key("b"), Nonce: key("n")}); err != nil {
+	if _, err := s.CreatePost(NewPost{Country: "CZ", Body: "ahoj světe", AuthorKey: key("b"), Nonce: key("n")}); err != nil {
 		t.Fatalf("after window should be allowed: %v", err)
 	}
 }
@@ -127,13 +128,14 @@ func TestHiddenScoreDoesNotAffectOrdering(t *testing.T) {
 		s.Vote(a, key(fmt.Sprint("x", i)), 1)
 		s.Vote(b, key(fmt.Sprint("y", i)), -1)
 	}
-	list, _, _ := s.ListPosts(ListQuery{Sort: SortRelevant})
+	f, _ := s.ListPosts(ListQuery{Country: "CZ", Sort: SortRelevant})
+	list := f.Posts
 	if len(list) != 2 || list[0].ID != b {
 		t.Fatal("hidden scores influenced relevant order; newer post b must be first")
 	}
 	// best-of excludes hidden scores entirely
-	list, _, _ = s.ListPosts(ListQuery{Sort: SortDay})
-	if len(list) != 0 {
+	f, _ = s.ListPosts(ListQuery{Country: "CZ", Sort: SortDay})
+	if len(f.Posts) != 0 {
 		t.Fatal("hidden posts in top list")
 	}
 }
@@ -150,11 +152,19 @@ func TestSorting(t *testing.T) {
 		s.Vote(ids[0], key(fmt.Sprint("a", i)), 1)
 		s.Vote(ids[1], key(fmt.Sprint("b", i)), -1)
 	}
-	newest, _, _ := s.ListPosts(ListQuery{Sort: SortNew})
+	list := func(q ListQuery) Feed {
+		q.Country = "CZ"
+		f, err := s.ListPosts(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	newest := list(ListQuery{Sort: SortNew}).Posts
 	if newest[0].ID != ids[2] || newest[2].ID != ids[0] {
 		t.Fatal("new order wrong")
 	}
-	top, _, _ := s.ListPosts(ListQuery{Sort: SortDay})
+	top := list(ListQuery{Sort: SortDay}).Posts
 	if len(top) != 2 || top[0].ID != ids[0] || top[1].ID != ids[1] {
 		t.Fatal("top order wrong")
 	}
@@ -164,20 +174,118 @@ func TestSorting(t *testing.T) {
 	}
 	// week includes, after 2 days day excludes
 	c.t = c.t.Add(48 * time.Hour)
-	if top, _, _ := s.ListPosts(ListQuery{Sort: SortDay}); len(top) != 0 {
+	if len(list(ListQuery{Sort: SortDay}).Posts) != 0 {
 		t.Fatal("day window")
 	}
-	if top, _, _ := s.ListPosts(ListQuery{Sort: SortWeek}); len(top) != 2 {
+	if len(list(ListQuery{Sort: SortWeek}).Posts) != 2 {
 		t.Fatal("week window")
 	}
-	// category filter
-	if l, _, _ := s.ListPosts(ListQuery{Sort: SortNew, Category: "sport"}); len(l) != 0 {
-		t.Fatal("category filter")
+	// other country sees nothing
+	if f, _ := s.ListPosts(ListQuery{Country: "SK"}); len(f.Posts) != 0 {
+		t.Fatal("country partition")
 	}
-	// pagination
-	l, more, _ := s.ListPosts(ListQuery{Sort: SortNew, PerPage: 2})
-	if len(l) != 2 || !more {
-		t.Fatal("pagination")
+}
+
+func TestKeysetPagination(t *testing.T) {
+	s, c := newStore(t)
+	for i := 0; i < 7; i++ {
+		mkPost(t, s, fmt.Sprint("p", i))
+		if i%2 == 0 {
+			c.t = c.t.Add(time.Second) // some posts share a timestamp: id breaks ties
+		}
+	}
+	for _, sort := range []string{SortNew, SortRelevant} {
+		var seen []int64
+		cur := ""
+		for pages := 0; pages < 10; pages++ {
+			f, err := s.ListPosts(ListQuery{Country: "CZ", Sort: sort, Cursor: cur, PerPage: 3})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range f.Posts {
+				seen = append(seen, p.ID)
+			}
+			if f.Next == "" {
+				break
+			}
+			cur = f.Next
+		}
+		if len(seen) != 7 {
+			t.Fatalf("%s: paged %d posts: %v", sort, len(seen), seen)
+		}
+		for i := 1; i < len(seen); i++ {
+			if seen[i] >= seen[i-1] {
+				t.Fatalf("%s: order/duplicates %v", sort, seen)
+			}
+		}
+	}
+	// hostile cursors fall back to the first page
+	for _, cur := range []string{"x", "c1_", "cNaN_1", "h1e309_2", "c1_-5", "c' OR 1=1_1"} {
+		if _, err := s.ListPosts(ListQuery{Country: "CZ", Cursor: cur}); err != nil {
+			t.Fatalf("cursor %q: %v", cur, err)
+		}
+	}
+}
+
+func TestFeedCache(t *testing.T) {
+	s, c := newStore(t)
+	mkPost(t, s, "a")
+	f1, _ := s.ListPosts(ListQuery{Country: "CZ"})
+	mkPost(t, s, "b") // new post invalidates at once
+	f2, _ := s.ListPosts(ListQuery{Country: "CZ"})
+	if len(f1.Posts) != 1 || len(f2.Posts) != 2 {
+		t.Fatal("cache not invalidated by new post")
+	}
+	// a direct DB change (not through the store) stays invisible within the TTL...
+	s.w.Exec(`UPDATE posts SET comment_count = 99`)
+	f3, _ := s.ListPosts(ListQuery{Country: "CZ"})
+	if f3.Posts[0].CommentCount == 99 {
+		t.Fatal("cache not used")
+	}
+	// ...and appears after it
+	c.t = c.t.Add(FeedCacheTTL + time.Millisecond)
+	f4, _ := s.ListPosts(ListQuery{Country: "CZ"})
+	if f4.Posts[0].CommentCount != 99 {
+		t.Fatal("cache not expired")
+	}
+}
+
+func TestTagsAndTrending(t *testing.T) {
+	s, c := newStore(t)
+	mkPost(t, s, "Volby: #ANO #ODS a #SPD")
+	mkPost(t, s, "Znovu #ano, #Áno a e-mail a#b není tag, #x je krátký")
+	mkPost(t, s, "#ODS a #Škoda")
+	got := ExtractTags("#ANO#ODS ##x #a_b #123 slovo#ne #" + strings.Repeat("y", 31))
+	want := []string{"ano", "a_b", "123"}
+	if len(got) != len(want) {
+		t.Fatalf("extract %v", got)
+	}
+	for i, g := range got {
+		if g.Key != want[i] {
+			t.Fatalf("extract %v", got)
+		}
+	}
+	if NormalizeTag("#Škoda") != "skoda" || NormalizeTag("a b") != "" {
+		t.Fatal("normalize")
+	}
+	tr, err := s.Trending("CZ")
+	if err != nil || len(tr) < 3 {
+		t.Fatalf("trending %v %v", tr, err)
+	}
+	if tr[0].Key != "ano" || tr[0].Posts != 2 || tr[1].Key != "ods" || tr[0].Label != "ANO" {
+		t.Fatalf("trending order %v", tr)
+	}
+	f, _ := s.ListPosts(ListQuery{Country: "CZ", Tag: "ods"})
+	if len(f.Posts) != 2 {
+		t.Fatal("tag feed")
+	}
+	// trending is cached, then ages out of the window
+	c.t = c.t.Add(TrendWindow + TrendTTL + time.Minute)
+	if tr, _ := s.Trending("CZ"); len(tr) != 0 {
+		t.Fatal("old tags still trending")
+	}
+	if tr, _ := s.Trending("SK"); len(tr) != 0 {
+		t.Fatal("country partition")
 	}
 }
 
@@ -185,13 +293,13 @@ func TestSearchDiacriticsAndInjection(t *testing.T) {
 	s, _ := newStore(t)
 	mkPost(t, s, "Příliš žluťoučký kůň úpěl")
 	for _, q := range []string{"zlutoucky", "žluťoučký", "kun", "zlut"} {
-		l, _, err := s.Search(q, 0, 10)
+		l, _, err := s.Search("CZ", q, 0, 10)
 		if err != nil || len(l) != 1 {
 			t.Fatalf("search %q: %v %d", q, err, len(l))
 		}
 	}
 	for _, q := range []string{`"`, `' OR 1=1 --`, `kun OR NOT x`, `body:*`, `NEAR(a b)`, `)(`} {
-		if _, _, err := s.Search(q, 0, 10); err != nil {
+		if _, _, err := s.Search("CZ", q, 0, 10); err != nil {
 			t.Fatalf("query %q errored: %v", q, err)
 		}
 	}
@@ -283,7 +391,7 @@ func TestCommentsAndDelete(t *testing.T) {
 
 func TestTestDataGuard(t *testing.T) {
 	s, _ := newStore(t)
-	s.CreatePost(NewPost{Category: "diskuse", Body: "TEST", AuthorKey: key("a"), Nonce: key("n"), IsTest: true})
+	s.CreatePost(NewPost{Country: "CZ", Body: "TEST", AuthorKey: key("a"), Nonce: key("n"), IsTest: true})
 	if n, _ := s.TestDataCount(); n != 1 {
 		t.Fatal("test count")
 	}
@@ -305,7 +413,7 @@ func TestBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if l, _, _ := b.ListPosts(ListQuery{}); len(l) != 1 {
+	if f, _ := b.ListPosts(ListQuery{Country: "CZ"}); len(f.Posts) != 1 {
 		t.Fatal("backup content")
 	}
 }

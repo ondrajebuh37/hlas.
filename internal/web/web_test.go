@@ -110,7 +110,7 @@ func (c *client) publish(text string) int64 {
 	c.e.t.Helper()
 	tok := c.csrf("/napsat")
 	c.e.tick(3 * time.Second)
-	resp, body := c.post("/p", url.Values{"csrf": {tok}, "text": {text}, "tema": {"diskuse"}})
+	resp, body := c.post("/p", url.Values{"csrf": {tok}, "text": {text}})
 	if resp.StatusCode != http.StatusSeeOther {
 		c.e.t.Fatalf("publish: %d %s", resp.StatusCode, body)
 	}
@@ -295,12 +295,12 @@ func TestAntiBot(t *testing.T) {
 	c := e.client()
 	tok := c.csrf("/napsat")
 	// submitted instantly
-	if r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"rychlý bot"}, "tema": {"diskuse"}}); r.StatusCode != 400 {
+	if r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"rychlý bot"}}); r.StatusCode != 400 {
 		t.Fatalf("too fast: %d", r.StatusCode)
 	}
 	e.tick(3 * time.Second)
 	// honeypot
-	if r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"bot s medem"}, "tema": {"diskuse"}, "web": {"http://spam"}}); r.StatusCode != 403 {
+	if r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"bot s medem"}, "web": {"http://spam"}}); r.StatusCode != 403 {
 		t.Fatalf("honeypot: %d", r.StatusCode)
 	}
 	// per-browser post rate limit: 3 per 10 minutes
@@ -309,14 +309,14 @@ func TestAntiBot(t *testing.T) {
 	}
 	tok = c.csrf("/napsat")
 	e.tick(3 * time.Second)
-	if r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"čtvrtý"}, "tema": {"diskuse"}}); r.StatusCode != 429 {
+	if r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"čtvrtý"}}); r.StatusCode != 429 {
 		t.Fatalf("rate limit: %d", r.StatusCode)
 	}
 	// duplicate content
 	d := e.client()
 	tok = d.csrf("/napsat")
 	e.tick(3 * time.Second)
-	if r, _ := d.post("/p", url.Values{"csrf": {tok}, "text": {"příspěvek 0"}, "tema": {"diskuse"}}); r.StatusCode != 409 {
+	if r, _ := d.post("/p", url.Values{"csrf": {tok}, "text": {"příspěvek 0"}}); r.StatusCode != 409 {
 		t.Fatalf("duplicate: %d", r.StatusCode)
 	}
 }
@@ -345,7 +345,7 @@ func TestXSSAndInputValidation(t *testing.T) {
 	for _, u := range []string{"javascript:alert(1)", "data:text/html,x", "https://user:pw@evil.example", "ftp://x.cz", "http://localhost"} {
 		tok := c.csrf("/napsat")
 		e.tick(3 * time.Second)
-		r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"odkaz " + u}, "tema": {"diskuse"}, "odkaz": {u}})
+		r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"odkaz " + u}, "odkaz": {u}})
 		if r.StatusCode != 400 {
 			t.Fatalf("url %q accepted: %d", u, r.StatusCode)
 		}
@@ -353,7 +353,7 @@ func TestXSSAndInputValidation(t *testing.T) {
 	// reserved nickname
 	tok := c.csrf("/napsat")
 	e.tick(3 * time.Second)
-	if r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"oficiální"}, "tema": {"diskuse"}, "prezdivka": {"Moderátor"}}); r.StatusCode != 400 {
+	if r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {"oficiální"}, "prezdivka": {"Moderátor"}}); r.StatusCode != 400 {
 		t.Fatal("reserved nickname accepted")
 	}
 }
@@ -446,7 +446,7 @@ func TestBodyLimit(t *testing.T) {
 	c := e.client()
 	tok := c.csrf("/napsat")
 	e.tick(3 * time.Second)
-	r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {strings.Repeat("a", 100<<10)}, "tema": {"diskuse"}})
+	r, _ := c.post("/p", url.Values{"csrf": {tok}, "text": {strings.Repeat("a", 100<<10)}})
 	if r.StatusCode < 400 {
 		t.Fatal("huge body accepted")
 	}

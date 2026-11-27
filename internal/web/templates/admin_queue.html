@@ -1,6 +1,6 @@
 {{define "content"}}{{with .Data}}
-<h1>Fronta případů</h1>
-<nav class="sorts" aria-label="Stav">
+<h1 class="title">Fronta případů</h1>
+<nav class="seg" aria-label="Stav">
 {{$s := .Status}}
 <a href="/admin?stav=open"{{if eq $s "open"}} aria-current="page"{{end}}>Otevřené</a>
 <a href="/admin?stav=appealed"{{if eq $s "appealed"}} aria-current="page"{{end}}>Přezkum</a>

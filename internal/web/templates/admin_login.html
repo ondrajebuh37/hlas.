@@ -1,11 +1,11 @@
 {{define "content"}}
-<h1>Přihlášení moderátora</h1>
+<h1 class="title">Přihlášení moderátora</h1>
 {{with .Data}}<p class="error" role="alert">{{.}}</p>{{end}}
 <form method="post" action="/admin/login" class="narrow">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <p><label for="jmeno">Jméno</label><input id="jmeno" name="jmeno" autocomplete="username" required></p>
 <p><label for="heslo">Heslo</label><input id="heslo" name="heslo" type="password" autocomplete="current-password" required></p>
 <p><label for="kod">Kód z autentizační aplikace</label><input id="kod" name="kod" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></p>
-<p><button class="primary">Přihlásit</button></p>
+<p><button class="pill inv">Přihlásit</button></p>
 </form>
 {{end}}

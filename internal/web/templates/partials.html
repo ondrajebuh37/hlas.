@@ -1,61 +1,59 @@
-{{define "post"}}{{$p := .P}}
+{{define "post"}}{{$p := .P}}{{$g := .Pg}}
 <article class="post{{if $p.IsTest}} test{{end}}" id="p{{$p.ID}}">
-<p class="meta">
-{{if $p.Nickname}}<span class="nick">{{$p.Nickname}}</span> <span class="trip" title="Značka odvozená z prohlížeče autora. Stejná přezdívka z jiného prohlížeče má jinou značku.">#{{$p.Tripcode}}</span>{{else}}<span class="nick anon">anonym</span>{{end}}
-· <a href="/p/{{$p.ID}}"><time datetime="{{iso $p.CreatedAt}}">{{ago $p.CreatedAt}}</time></a>
-· <a href="/?tema={{$p.TopicID}}">{{$p.Topic}}</a>
-{{if $p.IsTest}}· <strong class="testlabel">TESTOVACÍ DATA</strong>{{end}}
-</p>
+<p class="meta">{{if $p.Nickname}}<b>{{$p.Nickname}}</b> <span class="trip" title="#{{$p.Tripcode}}">#{{$p.Tripcode}}</span>{{else}}<span>{{$g.T "anon"}}</span>{{end}} · <a href="/p/{{$p.ID}}"><time datetime="{{iso $p.CreatedAt}}">{{$g.Ago $p.CreatedAt}}</time></a>{{if $p.IsTest}} · <b class="badge">{{$g.T "test"}}</b>{{end}}</p>
 {{if eq $p.Status "visible"}}
 <p class="body">{{body $p.Body}}</p>
-{{if $p.URL}}<p class="link"><a href="{{$p.URL}}" rel="nofollow ugc noopener noreferrer">{{$p.Domain}} ↗</a></p>{{end}}
-<div class="actions">
+{{if $p.URL}}<p><a class="lnk" href="{{$p.URL}}" rel="nofollow ugc noopener noreferrer">{{$p.Domain}} ↗</a></p>{{end}}
+<div class="acts">
 <form method="post" action="/p/{{$p.ID}}/hlas" class="vote" data-vote>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="zpet" value="{{.Back}}">
-<button name="v" value="1" class="up" aria-pressed="{{if eq $p.My 1}}true{{else}}false{{end}}" aria-label="Hlasovat pro (nahoru){{if eq $p.My 1}} – zvoleno, stiskem zrušíte{{end}}" title="Nahoru">▲</button>
-<span class="score" aria-live="polite">{{if $p.Public}}<span title="{{$p.Up}} pro, {{$p.Down}} proti">{{$p.Score}}</span>{{else}}<span class="hidden-score" title="Skóre se zobrazí, až příspěvek získá dostatek hlasů. Viz Algoritmus.">skryto</span>{{end}}</span>
-<button name="v" value="-1" class="down" aria-pressed="{{if eq $p.My -1}}true{{else}}false{{end}}" aria-label="Hlasovat proti (dolů){{if eq $p.My -1}} – zvoleno, stiskem zrušíte{{end}}" title="Dolů">▼</button>
+<button name="v" value="1" class="up" aria-pressed="{{if eq $p.My 1}}true{{else}}false{{end}}" aria-label="{{$g.T "vote.up"}}{{if eq $p.My 1}} – {{$g.T "vote.undo"}}{{end}}">▲</button>
+{{if $p.Public}}<span class="sc" aria-live="polite" title="{{$g.Tf "score.title" $p.Up $p.Down}}">{{$p.Score}}</span>{{else}}<span class="sc hid" aria-live="polite" title="{{$g.Tf "score.hidden" $g.Threshold}}" aria-label="{{$g.Tf "score.hidden" $g.Threshold}}">·</span>{{end}}
+<button name="v" value="-1" class="down" aria-pressed="{{if eq $p.My -1}}true{{else}}false{{end}}" aria-label="{{$g.T "vote.down"}}{{if eq $p.My -1}} – {{$g.T "vote.undo"}}{{end}}">▼</button>
 </form>
-<a href="/p/{{$p.ID}}#komentare">{{$p.Comments}} {{plural $p.Comments "komentář" "komentáře" "komentářů"}}</a>
-<a href="/p/{{$p.ID}}" data-share>Sdílet</a>
-<a href="/nahlasit?p={{$p.ID}}" rel="nofollow">Nahlásit</a>
+<a class="cm" href="/p/{{$p.ID}}#komentare">{{$p.Comments}} {{$g.Plural $p.Comments "comments"}}</a>
+<details class="more">
+<summary aria-label="{{$g.T "more"}}">⋯</summary>
+<div class="menu">
+<a href="/p/{{$p.ID}}" data-share>{{$g.T "share"}}</a>
+<a href="/nahlasit?p={{$p.ID}}" rel="nofollow">{{$g.T "report"}}</a>
+</div>
+</details>
 </div>
 {{else if eq $p.Status "removed"}}
-<p class="removed">Odstraněno moderací podle pravidla {{ruleTitle $p.RemovalRule}}. <a href="/p/{{$p.ID}}">Odůvodnění</a></p>
+<p class="gone">{{$g.Tf "removed.mod" (ruleTitle $p.RemovalRule)}} <a href="/p/{{$p.ID}}">{{$g.T "reasons"}}</a></p>
 {{else}}
-<p class="removed">Smazáno autorem.</p>
+<p class="gone">{{$g.T "removed.author"}}</p>
 {{end}}
 </article>
 {{end}}
 
-{{define "pager"}}
-{{if or (gt .Page 1) .More}}
-<nav class="pager" aria-label="Stránkování">
-{{if gt .Page 1}}<a href="{{.Base}}strana={{prev .Page}}" rel="prev">← Novější</a>{{end}}
-{{if .More}}<a href="{{.Base}}strana={{next .Page}}" rel="next">Starší →</a>{{end}}
-</nav>
-{{end}}
+{{define "composeForm"}}{{$g := .Pg}}
+<form method="post" action="/p" class="compose-form">
+<input type="hidden" name="csrf" value="{{$g.CSRF}}">
+<p class="hp"><label>{{$g.T "honeypot"}} <input name="web" tabindex="-1" autocomplete="off"></label></p>
+<label for="text" class="vh">{{$g.T "compose.text"}}</label>
+<textarea id="text" name="text" rows="3" maxlength="1000" required placeholder="{{$g.T "compose.prompt"}}" data-count>{{.D.Text}}</textarea>
+<div class="row">
+<label for="prezdivka" class="vh">{{$g.T "compose.nick"}}</label>
+<input id="prezdivka" name="prezdivka" maxlength="30" autocomplete="nickname" value="{{.D.Nick}}" placeholder="{{$g.T "compose.nick"}} ({{$g.T "compose.anon"}})">
+<label for="odkaz" class="vh">{{$g.T "compose.linkurl"}}</label>
+<input id="odkaz" name="odkaz" type="url" inputmode="url" placeholder="{{$g.T "compose.linkurl"}} https://" value="{{.D.URL}}" maxlength="500">
+</div>
+<div class="row end">
+<span class="mut sm">{{$g.T "compose.hint"}}</span>
+<span class="count mut" aria-hidden="true"></span>
+<button class="pill inv">{{$g.T "compose.submit"}}</button>
+</div>
+</form>
 {{end}}
 
-{{define "composeForm"}}
-<form method="post" action="/p" class="compose-form">
-<input type="hidden" name="csrf" value="{{.CSRF}}">
-<p class="hp"><label>Nevyplňujte <input name="web" tabindex="-1" autocomplete="off"></label></p>
-<p><label for="text">Text <span class="muted">(max. 1000 znaků)</span></label>
-<textarea id="text" name="text" rows="4" maxlength="1000" required>{{.D.Text}}</textarea></p>
-<p><label for="odkaz">Odkaz <span class="muted">(nepovinný)</span></label>
-<input id="odkaz" name="odkaz" type="url" inputmode="url" placeholder="https://" value="{{.D.URL}}" maxlength="500"></p>
-<div class="row">
-<p><label for="tema">Téma</label>
-<select id="tema" name="tema" required>
-<option value="">Vyberte…</option>
-{{$t := .D.Topic}}{{range topics}}<option value="{{.ID}}"{{if eq .ID $t}} selected{{end}}>{{.Label}}</option>{{end}}
-</select></p>
-<p><label for="prezdivka">Přezdívka <span class="muted">(nepovinná)</span></label>
-<input id="prezdivka" name="prezdivka" maxlength="30" autocomplete="nickname" value="{{.D.Nick}}" placeholder="anonym"></p>
-</div>
-<p class="muted small">Bez přezdívky publikujete anonymně vůči ostatním uživatelům. Publikováním souhlasíte s <a href="/pravidla">pravidly</a>.</p>
-<p><button class="primary">Publikovat</button></p>
-</form>
+{{define "pager"}}{{$g := .Pg}}
+{{if or .Next (not .First)}}
+<nav class="pager" aria-label="Stránkování">
+{{if not .First}}<a href="{{.FirstURL}}">{{$g.T "first"}}</a>{{else}}<span></span>{{end}}
+{{if .Next}}<a href="{{.Next}}" rel="next">{{$g.T "older"}}</a>{{end}}
+</nav>
+{{end}}
 {{end}}

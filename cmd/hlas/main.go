@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/hlas-cz/hlas/internal/auth"
+	"github.com/hlas-cz/hlas/internal/locale"
 	"github.com/hlas-cz/hlas/internal/mod"
 	"github.com/hlas-cz/hlas/internal/store"
 	"github.com/hlas-cz/hlas/internal/web"
@@ -130,6 +131,11 @@ func serve(log *slog.Logger) error {
 		OperatorID:      env("OPERATOR_ID", ""),
 		OperatorEmail:   env("OPERATOR_EMAIL", ""),
 		Funding:         env("FUNDING_INFO", ""),
+		Countries:       locale.NewSet(env("HLAS_COUNTRIES", "CZ")),
+		GeoHeader:       env("HLAS_GEO_HEADER", ""),
+	}
+	if cfg.GeoHeader == "" && cfg.TrustProxy == "cloudflare" {
+		cfg.GeoHeader = "CF-IPCountry" // Cloudflare's IP geolocation; we never see a location database
 	}
 	if cfg.Production {
 		if !strings.HasPrefix(cfg.BaseURL, "https://") {
@@ -178,8 +184,16 @@ func serve(log *slog.Logger) error {
 		defer cancel()
 		hs.Shutdown(sctx)
 	}()
-	log.Info("hlas. běží", "addr", hs.Addr, "production", cfg.Production, "version", version)
-	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	cert, key := env("HLAS_TLS_CERT", ""), env("HLAS_TLS_KEY", "")
+	log.Info("hlas. běží", "addr", hs.Addr, "production", cfg.Production, "tls", cert != "", "version", version)
+	if cert != "" {
+		// Direct TLS with post-quantum hybrid key exchange (see web.TLSConfig).
+		hs.TLSConfig = web.TLSConfig()
+		err = hs.ListenAndServeTLS(cert, key)
+	} else {
+		err = hs.ListenAndServe()
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
@@ -246,16 +260,25 @@ func seedTest() error {
 		return err
 	}
 	defer st.Close()
-	samples := []struct{ topic, nick, body, url string }{
-		{"diskuse", "", "[TEST] Testovací příspěvek bez přezdívky. Slouží jen k vyzkoušení rozhraní.", ""},
-		{"technologie", "tester", "[TEST] Testovací příspěvek s odkazem na zdrojový kód projektu.", "https://github.com/hlas-cz/hlas"},
-		{"veda", "tester", "[TEST] Dlouhý testovací text pro kontrolu zalamování řádků: " + strings.Repeat("slovo ", 60), ""},
-		{"humor", "", "[TEST] Testovací příspěvek s HTML, které se nesmí vykonat: <script>alert(1)</script> <b>tučně?</b>", ""},
-		{"region", "", "[TEST] Testovací příspěvek\ns více řádky\na odkazem v textu https://example.org/stranka.", ""},
+	// Neutral placeholder texts. Hashtags only demonstrate the trending bar;
+	// none of this is a real statement by anyone.
+	samples := []struct{ nick, body, url string }{
+		{"", "[TEST] Ukázkový příspěvek bez přezdívky. #ANO", ""},
+		{"tester", "[TEST] Ukázkový příspěvek s odkazem na zdrojový kód. #ODS", "https://github.com/hlas-cz/hlas"},
+		{"", "[TEST] Další ukázka do tématu #ANO a #SPD.", ""},
+		{"tester", "[TEST] Dlouhý ukázkový text pro kontrolu zalamování řádků: " + strings.Repeat("slovo ", 60) + "#STAN", ""},
+		{"", "[TEST] HTML se nesmí vykonat: <script>alert(1)</script> <b>tučně?</b> #ODS", ""},
+		{"", "[TEST] Více řádků\na odkaz v textu https://example.org/stranka. #Piráti", ""},
+		{"", "[TEST] Ukázka tématu #sport", ""},
+		{"tester", "[TEST] Ukázka tématu #ANO a #ekonomika", ""},
 	}
 	for i, s := range samples {
 		nonce := []byte(fmt.Sprint("test-nonce-", i))
-		if _, err := st.CreatePost(store.NewPost{Category: s.topic, Nickname: s.nick, Tripcode: map[bool]string{true: "test"}[s.nick != ""],
+		trip := ""
+		if s.nick != "" {
+			trip = "test"
+		}
+		if _, err := st.CreatePost(store.NewPost{Country: "CZ", Nickname: s.nick, Tripcode: trip,
 			Body: s.body, URL: s.url, AuthorKey: []byte("test"), Nonce: nonce, IsTest: true}); err != nil && !errors.Is(err, store.ErrDuplicate) {
 			return err
 		}

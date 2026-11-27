@@ -1,0 +1,13 @@
+{{define "content"}}{{$g := .}}
+<h1 class="title">{{.T "z.title"}}</h1>
+<p class="mut">{{.T (print "z.src." (printf "%d" .Source))}}</p>
+<ul class="countries">
+{{range countries}}
+<li>{{if $g.Data.Enabled .Code}}
+<form method="post" action="/zeme"><input type="hidden" name="csrf" value="{{$g.CSRF}}"><input type="hidden" name="zeme" value="{{.Code}}">
+<button class="cty{{if eq .Code $g.Country.Code}} on{{end}}"{{if eq .Code $g.Country.Code}} aria-current="true"{{end}}><span class="fl" aria-hidden="true">{{.Flag}}</span> <span>{{.Name}}</span> <b>{{.Brand}}.</b></button></form>
+{{else}}<span class="cty off" aria-disabled="true"><span class="fl" aria-hidden="true">{{.Flag}}</span> <span>{{.Name}}</span> <b>{{.Brand}}.</b> <i>{{$g.T "z.soon"}}</i></span>{{end}}</li>
+{{end}}
+</ul>
+<p class="mut sm">{{.T "z.note"}}</p>
+{{end}}

@@ -1,62 +1,64 @@
 <!doctype html>
-<html lang="cs">
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{.Title}}</title>
 {{with .Desc}}<meta name="description" content="{{.}}">{{end}}
 {{if .NoIndex}}<meta name="robots" content="noindex, nofollow">{{end}}
 {{with .Canonical}}<link rel="canonical" href="{{.}}">{{end}}
-<meta property="og:site_name" content="hlas.">
+<meta property="og:site_name" content="{{.Brand}}.">
 <meta property="og:title" content="{{.Title}}">
 {{with .Desc}}<meta property="og:description" content="{{.}}">{{end}}
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<meta name="apple-mobile-web-app-title" content="hlas.">
-<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="{{.Brand}}.">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="/static/style.css?v={{.Ver}}">
 <link rel="icon" href="/static/icon.svg?v={{.Ver}}" type="image/svg+xml">
-<link rel="icon" href="/favicon.ico" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <script src="/static/app.js?v={{.Ver}}" defer></script>
 </head>
 <body>
-<a class="skip" href="#obsah">Přeskočit na obsah</a>
-<header class="top">
-<a class="logo" href="{{if .Admin}}/admin{{else}}/{{end}}" aria-label="hlas. – úvod">hlas<span>.</span></a>
+<a class="skip" href="#obsah">{{.T "skip"}}</a>
 {{if .Admin}}
-<nav aria-label="Správa">
-<a href="/admin">Fronta</a>
-<span class="muted">{{.Admin.Name}} ({{.Admin.Role}})</span>
-<form method="post" action="/admin/logout" class="inline"><input type="hidden" name="csrf" value="{{.AdminCSRF}}"><button class="link">Odhlásit</button></form>
+<header class="top">
+<a class="wm" href="/admin">{{.Brand}}<span>.</span></a>
+<span></span>
+<nav class="act" aria-label="Správa">
+<span class="mut sm">{{.Admin.Name}} · {{.Admin.Role}}</span>
+<form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{.AdminCSRF}}"><button class="pill">Odhlásit</button></form>
 </nav>
-{{else}}
-<nav aria-label="Hlavní">
-<a href="/napsat">Napsat</a>
-<a href="/hledat">Hledat</a>
-<a href="/pravidla">Pravidla</a>
-</nav>
-{{end}}
 </header>
+{{else}}
+<header class="top{{if .Home}} home{{end}}">
+{{if .Home}}<h1 class="wm"><a href="/">{{.Brand}}<span>.</span></a></h1>{{else}}<a class="wm" href="/">{{.Brand}}<span>.</span></a>{{end}}
+<a class="flag" href="/zeme" aria-label="{{.T "country"}}: {{.Country.Name}}" title="{{.Country.Name}}">{{.Country.Flag}}</a>
+<nav class="act" aria-label="Menu">
+<a class="ico" href="/hledat" aria-label="{{.T "search"}}" title="{{.T "search"}}">⌕</a>
+<a class="pill inv" href="/napsat">{{.T "write"}}</a>
+</nav>
+{{if .Home}}<p class="slogan">{{.T "slogan"}}</p>{{end}}
+</header>
+{{end}}
 <main id="obsah">
 {{template "content" .}}
 </main>
 <footer>
-<p class="slogan">Každý má hlas.</p>
-<p>
-<a href="/pravidla">Pravidla</a> ·
-<a href="/algoritmus">Algoritmus</a> ·
-<a href="/transparentnost">Transparentnost</a> ·
-<a href="/soukromi">Soukromí</a> ·
-<a href="/podminky">Podmínky</a> ·
-<a href="/provozovatel">Provozovatel</a> ·
-<a href="/instalace">Instalace</a> ·
-<a href="{{.Cfg.SourceURL}}" rel="noopener">Zdrojový kód (AGPL-3.0)</a>
-</p>
-<p class="muted">Bez reklam. Bez sledování. Bez profilování.</p>
+<nav aria-label="Informace">
+<a href="/pravidla">{{.T "f.rules"}}</a> ·
+<a href="/algoritmus">{{.T "f.algo"}}</a> ·
+<a href="/transparentnost">{{.T "f.transp"}}</a> ·
+<a href="/soukromi">{{.T "f.privacy"}}</a> ·
+<a href="/podminky">{{.T "f.terms"}}</a> ·
+<a href="/provozovatel">{{.T "f.operator"}}</a> ·
+<a href="/instalace">{{.T "f.install"}}</a> ·
+<a href="{{.Cfg.SourceURL}}" rel="noopener">{{.T "f.source"}}</a>
+</nav>
+<p class="mut">{{.T "f.claim"}}</p>
+<p class="fin" aria-hidden="true">{{.Brand}}<span>.</span></p>
 </footer>
 </body>
 </html>

@@ -1,13 +1,15 @@
-{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
-<h1>Hledat</h1>
+{{define "content"}}{{$g := .}}{{with .Data}}
+<h1 class="title">{{$g.T "search"}}</h1>
 <form method="get" action="/hledat" role="search" class="search">
-<label for="q" class="vh">Hledaný výraz</label>
-<input id="q" name="q" type="search" value="{{.Query}}" maxlength="100" placeholder="Hledat v příspěvcích">
-<button>Hledat</button>
+<label for="q" class="vh">{{$g.T "search.label"}}</label>
+<input id="q" name="q" type="search" value="{{.Query}}" maxlength="100" placeholder="{{$g.T "search.ph"}}" autofocus>
+<button class="pill inv">{{$g.T "search"}}</button>
 </form>
 {{if .Query}}
-<p class="muted small">Výsledky jsou řazeny od nejnovějších. Diakritika se nerozlišuje.</p>
-{{range .Posts}}{{template "post" (dict "P" . "CSRF" $csrf "Back" $.Data.Back)}}{{else}}<p class="empty">Nic nenalezeno.</p>{{end}}
-{{template "pager" (dict "Page" .Page "More" .More "Base" (printf "/hledat?q=%s&" (urlquery .Query)))}}
+<p class="mut sm">{{$g.T "search.note"}}</p>
+<div class="feed">
+{{range .Posts}}{{template "post" (dict "P" . "Pg" $g "CSRF" $g.CSRF "Back" $.Data.Back)}}{{else}}<p class="empty">{{$g.T "search.none"}}</p>{{end}}
+</div>
+{{if .Next}}<nav class="pager" aria-label="Stránkování"><span></span><a href="{{.Next}}" rel="next">{{$g.T "nextpage"}}</a></nav>{{end}}
 {{end}}
 {{end}}{{end}}

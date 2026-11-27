@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/hlas-cz/hlas/internal/locale"
 	"github.com/hlas-cz/hlas/internal/mod"
 	"github.com/hlas-cz/hlas/internal/rank"
 	"github.com/hlas-cz/hlas/internal/store"
@@ -28,49 +29,85 @@ const (
 )
 
 type feedData struct {
-	Posts  []PostView
-	Sort   string
-	Topic  string
-	Page   int
-	More   bool
-	Query  string
-	Notice string
-	Back   string
+	Posts    []PostView
+	Sort     string
+	Tag      string
+	TagLabel string
+	Trending []store.TrendTag
+	Next     string // href of the next page, "" at the end
+	First    bool   // first page (no cursor)
+	Query    string
+	Back     string
 }
 
 func pageParam(r *http.Request) int {
 	p, _ := strconv.Atoi(r.URL.Query().Get("strana"))
-	if p < 1 {
+	if p < 1 || p > store.MaxPage+1 {
 		p = 1
 	}
 	return p
 }
 
+// feedURL builds a feed link with only the parameters that are set.
+func feedURL(sort, tag, cursor string, page int) string {
+	v := url.Values{}
+	if sort != "" && sort != store.SortNew {
+		v.Set("razeni", sort)
+	}
+	if tag != "" {
+		v.Set("tag", tag)
+	}
+	if cursor != "" {
+		v.Set("po", cursor)
+	}
+	if page > 1 {
+		v.Set("strana", strconv.Itoa(page))
+	}
+	if len(v) == 0 {
+		return "/"
+	}
+	return "/?" + v.Encode()
+}
+
 func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	c, src := s.country(r)
 	sort := q.Get("razeni")
 	if !store.ValidSort(sort) {
 		sort = store.SortNew
 	}
-	topic := q.Get("tema")
-	if store.TopicLabel(topic) == "" {
-		topic = ""
-	}
+	tag := store.NormalizeTag(q.Get("tag"))
 	page := pageParam(r)
-	posts, more, err := s.st.ListPosts(store.ListQuery{Sort: sort, Category: topic, Page: page - 1, PerPage: perPage})
+	cursor := q.Get("po")
+	f, err := s.st.ListPosts(store.ListQuery{Country: c.Code, Tag: tag, Sort: sort, Cursor: cursor, Page: page - 1, PerPage: perPage})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	d := feedData{Sort: sort, Topic: topic, Page: page, More: more, Back: r.URL.RequestURI(), Posts: s.views(r, posts)}
-	title := "hlas."
-	if topic != "" {
-		title = store.TopicLabel(topic) + " – hlas."
+	trend, err := s.st.Trending(c.Code)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	s.render(w, r, 200, "feed", Page{Title: title, Desc: "Každý má hlas. Minimalistický český veřejný prostor pro názory a diskusi.", Data: d})
+	d := feedData{Sort: sort, Tag: tag, Trending: trend, Back: r.URL.RequestURI(), Posts: s.views(r, f.Posts), First: cursor == "" && page == 1}
+	if tag != "" {
+		d.TagLabel = s.st.TagLabel(tag)
+	}
+	if f.Next != "" {
+		if store.IsTopSort(sort) {
+			d.Next = feedURL(sort, tag, "", page+1)
+		} else {
+			d.Next = feedURL(sort, tag, f.Next, 0)
+		}
+	}
+	title := c.Brand + ". – " + tr(c.Lang, "slogan")
+	if tag != "" {
+		title = "#" + d.TagLabel + " – " + c.Brand + "."
+	}
+	s.render(w, r, 200, "feed", Page{Title: title, Desc: tr(c.Lang, "slogan"), Home: d.First && tag == "", Country: c, Source: src, Data: d})
 }
 
-// views converts posts and attaches the reader's own votes.
+// views converts posts and attaches the reader's own votes (one query).
 func (s *Server) views(r *http.Request, posts []*store.Post) []PostView {
 	my := map[int64]int{}
 	if t := s.readToken(r); t != nil && len(posts) > 0 {
@@ -87,12 +124,38 @@ func (s *Server) views(r *http.Request, posts []*store.Post) []PostView {
 	return out
 }
 
+// country resolves the national space for a request (see package locale).
+func (s *Server) country(r *http.Request) (locale.Country, locale.Source) {
+	return s.cfg.Countries.Resolve(r, s.cfg.GeoHeader)
+}
+
+func (s *Server) handleCountries(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, 200, "countries", Page{Title: "Země – hlas.", Data: s.cfg.Countries})
+}
+
+// handleSetCountry stores an explicit choice. POST so that third-party
+// pages cannot switch a visitor's country with a link or image.
+func (s *Server) handleSetCountry(w http.ResponseWriter, r *http.Request) {
+	if s.checkForm(r, false) != formOK {
+		s.errorPage(w, r, http.StatusForbidden, "Neplatný formulář.")
+		return
+	}
+	c, ok := locale.ByCode(r.PostFormValue("zeme"))
+	if !ok || !s.cfg.Countries.Enabled(c.Code) {
+		s.errorPage(w, r, http.StatusBadRequest, "Tato země zatím není spuštěna.")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: locale.CookieName, Value: c.Code, Path: "/", MaxAge: 400 * 24 * 3600,
+		HttpOnly: true, Secure: s.cfg.Production, SameSite: http.SameSiteLaxMode})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
 func (s *Server) handleCompose(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, 200, "compose", Page{Title: "Napsat – hlas.", Data: composeData{Topic: r.URL.Query().Get("tema")}})
+	s.render(w, r, 200, "compose", Page{Title: "Napsat – hlas.", Data: composeData{}})
 }
 
 type composeData struct {
-	Error, Text, URL, Nick, Topic string
+	Error, Text, URL, Nick string
 }
 
 // cleanText removes control characters (except newlines), normalises line
@@ -157,7 +220,7 @@ func cleanURL(raw string) (string, error) {
 }
 
 func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
-	d := composeData{Text: r.PostFormValue("text"), URL: r.PostFormValue("odkaz"), Nick: r.PostFormValue("prezdivka"), Topic: r.PostFormValue("tema")}
+	d := composeData{Text: r.PostFormValue("text"), URL: r.PostFormValue("odkaz"), Nick: r.PostFormValue("prezdivka")}
 	fail := func(status int, msg string) {
 		d.Error = msg
 		s.render(w, r, status, "compose", Page{Title: "Napsat – hlas.", NoIndex: true, Data: d})
@@ -199,18 +262,15 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, err.Error())
 		return
 	}
-	if store.TopicLabel(d.Topic) == "" {
-		fail(http.StatusBadRequest, "Vyberte téma.")
-		return
-	}
 	t, ok := s.ensureToken(w, r)
 	if !ok || !s.limits.allow("post-t", string(t.raw)) {
 		fail(http.StatusTooManyRequests, "Publikujete příliš rychle. Zkuste to za několik minut.")
 		return
 	}
 	nonce := newNonce()
+	c, _ := s.country(r)
 	id, err := s.st.CreatePost(store.NewPost{
-		Category: d.Topic, Nickname: nick, Tripcode: s.tripcode(t, nick), Body: text, URL: link,
+		Country: c.Code, Nickname: nick, Tripcode: s.tripcode(t, nick), Body: text, URL: link,
 		AuthorKey: s.authorKey(t, nonce), Nonce: nonce,
 	})
 	if errors.Is(err, store.ErrDuplicate) {
@@ -286,9 +346,13 @@ func (s *Server) showPost(w http.ResponseWriter, r *http.Request, id int64, stat
 		if utf8.RuneCountInString(desc) > 160 {
 			desc = string([]rune(desc)[:157]) + "…"
 		}
-		title = firstWords(p.Body, 8) + " – hlas."
+		title = firstWords(p.Body, 8)
 	}
-	s.render(w, r, status, "post", Page{Title: title, Desc: desc, NoIndex: p.Status != "visible" || p.IsTest, Data: d})
+	pg := Page{Title: title, Desc: desc, NoIndex: p.Status != "visible" || p.IsTest, Data: d}
+	if c, ok := locale.ByCode(p.Country); ok {
+		pg.Country = c // shared links render in the post's own brand
+	}
+	s.render(w, r, status, "post", pg)
 }
 
 func firstWords(s string, n int) string {
@@ -662,18 +726,23 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if utf8.RuneCountInString(q) > 100 {
 		q = string([]rune(q)[:100])
 	}
-	d := feedData{Query: q, Page: pageParam(r), Back: r.URL.RequestURI()}
+	page := pageParam(r)
+	d := feedData{Query: q, Back: r.URL.RequestURI()}
 	if q != "" {
 		if !s.limits.allow("search", clientKey(r, s.cfg.TrustProxy)) {
 			s.errorPage(w, r, http.StatusTooManyRequests, "Příliš mnoho vyhledávání. Zkuste to za chvíli.")
 			return
 		}
-		posts, more, err := s.st.Search(q, d.Page-1, perPage)
+		c, _ := s.country(r)
+		posts, more, err := s.st.Search(c.Code, q, page-1, perPage)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		d.Posts, d.More = s.views(r, posts), more
+		d.Posts = s.views(r, posts)
+		if more {
+			d.Next = "/hledat?" + url.Values{"q": {q}, "strana": {strconv.Itoa(page + 1)}}.Encode()
+		}
 	}
 	s.render(w, r, 200, "search", Page{Title: "Hledat – hlas.", NoIndex: true, Data: d})
 }

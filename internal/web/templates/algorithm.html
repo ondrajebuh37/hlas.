@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}
-<h1>Algoritmus</h1>
+<h1 class="title">Algoritmus</h1>
 <p>Všechna pravidla řazení jsou stejná pro všechny čtenáře i všechny příspěvky. Nepoužíváme personalizaci, historii čtení, politické preference ani osobní charakteristiky. Kompletní popis včetně vzorců a testovacích scénářů je v souboru <a href="{{$.Cfg.SourceURL}}/blob/main/ALGORITHM.md">ALGORITHM.md</a>.</p>
 <p><strong>Popularita není ukazatelem pravdivosti.</strong> Záporné skóre nikdy nezpůsobí odstranění příspěvku.</p>
 
@@ -10,7 +10,7 @@
 <p>Nový příspěvek má skóre skryté, aby první hlasy neovlivňovaly ty další (tzv. efekt stáda). Skóre se zveřejní, jakmile příspěvek získá alespoň <strong>{{.Threshold}}</strong> platných hlasů (pro i proti dohromady). Jednou zveřejněné skóre se znovu neskrývá.</p>
 <p>Dokud je skóre skryté, nikde se nezobrazuje ani neovlivňuje pořadí: v řazení „Relevantní“ se počítá jako 0 a do žebříčků „Nejlepší“ se příspěvek nedostane.</p>
 
-<h3>Adaptivní hranice <span class="muted">(experimentální parametry)</span></h3>
+<h3>Adaptivní hranice <span class="mut">(experimentální parametry)</span></h3>
 <ul>
 <li>První týden provozu: hranice {{.Min}} hlasů.</li>
 <li>Poté: <code>hranice = min({{.Max}}, max({{.Min}}, ⌈{{.Alpha}} × m⌉))</code>, kde <em>m</em> je průměrný počet hlasů na příspěvek za posledních 7 dní; po prvním měsíci průměr sedmidenní a třicetidenní hodnoty.</li>

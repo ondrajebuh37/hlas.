@@ -1,8 +1,8 @@
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
-<h1>Nahlásit {{if eq .Type "comment"}}komentář{{else}}příspěvek{{end}}</h1>
+<h1 class="title">Nahlásit {{if eq .Type "comment"}}komentář{{else}}příspěvek{{end}}</h1>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 <blockquote class="quoted">{{body .Text}}</blockquote>
-<p class="muted">Nahlašujte pouze porušení <a href="/pravidla">pravidel</a> nebo zákona. <strong>Nesouhlas s názorem není důvodem k odstranění.</strong> Každé hlášení posuzuje člověk; počet hlášení ovlivňuje jen pořadí kontroly, ne výsledek.</p>
+<p class="mut">Nahlašujte pouze porušení <a href="/pravidla">pravidel</a> nebo zákona. <strong>Nesouhlas s názorem není důvodem k odstranění.</strong> Každé hlášení posuzuje člověk; počet hlášení ovlivňuje jen pořadí kontroly, ne výsledek.</p>
 <form method="post" action="/nahlasit">
 <input type="hidden" name="csrf" value="{{$csrf}}">
 <input type="hidden" name="typ" value="{{.Type}}">
@@ -14,11 +14,11 @@
 {{range categories}}<label class="radio"><input type="radio" name="kategorie" value="{{.ID}}" required{{if eq .ID $cat}} checked{{end}}> {{.Label}}</label>
 {{end}}
 </fieldset>
-<p><label for="poznamka">Odůvodnění <span class="muted">(u „jiného nezákonného obsahu“ povinné – uveďte, proč jde o nezákonný obsah)</span></label>
+<p><label for="poznamka">Odůvodnění <span class="mut">(u „jiného nezákonného obsahu“ povinné – uveďte, proč jde o nezákonný obsah)</span></label>
 <textarea id="poznamka" name="poznamka" rows="3" maxlength="1000">{{.Note}}</textarea></p>
-<p><label for="kontakt">Jméno a e-mail <span class="muted">(nepovinné; vyplňte, pokud podáváte formální oznámení a chcete znát výsledek)</span></label>
+<p><label for="kontakt">Jméno a e-mail <span class="mut">(nepovinné; vyplňte, pokud podáváte formální oznámení a chcete znát výsledek)</span></label>
 <input id="kontakt" name="kontakt" maxlength="200" autocomplete="email" value="{{.Contact}}"></p>
 <p><label class="radio"><input type="checkbox" name="dobra_vira" value="1" required> Potvrzuji, že hlášení podávám v dobré víře a uvedené údaje jsou podle mého nejlepšího vědomí přesné a úplné.</label></p>
-<p><button class="primary">Odeslat hlášení</button> <a href="/p/{{.PostID}}">Zpět</a></p>
+<p><button class="pill inv">Odeslat hlášení</button> <a href="/p/{{.PostID}}">Zpět</a></p>
 </form>
 {{end}}{{end}}

@@ -30,22 +30,22 @@ async function check(name, fn) {
     const p = await ctx.newPage();
     await p.goto(BASE + '/napsat');
     await p.fill('#text', 'E2E bez JS ' + stamp);
-    await p.selectOption('#tema', 'diskuse');
     await p.waitForTimeout(2100); // anti-bot minimum form age
-    await Promise.all([p.waitForURL(/\/p\/\d+$/), p.click('button.primary')]);
+    await Promise.all([p.waitForURL(/\/p\/\d+$/), p.click('.compose-form button.inv')]);
     postURL = p.url();
     assert.ok((await p.textContent('.post .body')).includes('E2E bez JS'));
     await Promise.all([p.waitForNavigation(), p.click('.post .up')]);
     assert.strictEqual(await p.getAttribute('.post .up', 'aria-pressed'), 'true');
     await p.fill('#ktext', 'Komentář bez JS');
     await p.waitForTimeout(2100);
-    await Promise.all([p.waitForNavigation(), p.click('.comment-form button.primary')]);
+    await Promise.all([p.waitForNavigation(), p.click('.reply button.inv')]);
     assert.ok((await p.content()).includes('Komentář bez JS'));
-    await p.click('text=Nahlásit >> nth=0');
+    await p.click('.post .more summary'); // "⋯" menu works without JS (<details>)
+    await p.click('.post .menu >> text=Nahlásit');
     await p.check('input[value=spam]');
     await p.check('input[name=dobra_vira]');
     await p.waitForTimeout(2100);
-    await Promise.all([p.waitForNavigation(), p.click('button.primary')]);
+    await Promise.all([p.waitForNavigation(), p.click('main button.inv')]);
     assert.ok((await p.content()).includes('hlášení přijato'));
     await ctx.close();
   });
@@ -69,11 +69,11 @@ async function check(name, fn) {
   });
 
   // 3. No horizontal scrolling at common widths.
-  for (const w of [320, 375, 768, 1280]) {
+  for (const w of [320, 375, 768, 1280, 1920, 3840]) {
     await check(`responzivita ${w}px`, async () => {
       const ctx = await browser.newContext({ viewport: { width: w, height: 800 } });
       const p = await ctx.newPage();
-      for (const path of ['/', new URL(postURL).pathname, '/napsat', '/pravidla', '/algoritmus', '/soukromi']) {
+      for (const path of ['/', new URL(postURL).pathname, '/napsat', '/pravidla', '/algoritmus', '/soukromi', '/zeme', '/hledat?q=e2e']) {
         await p.goto(BASE + path);
         const over = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         assert.ok(over <= 0, `${path} přetéká o ${over}px`);
@@ -91,7 +91,20 @@ async function check(name, fn) {
     await p.close();
   });
 
-  // 5. PWA: manifest and service worker registration on secure origin (localhost).
+  // 5. Composer opens from the pill and the country page works without JS.
+  await check('složení příspěvku a výběr země', async () => {
+    const ctx = await browser.newContext({ javaScriptEnabled: false });
+    const p = await ctx.newPage();
+    await p.goto(BASE + '/');
+    await p.click('.compose summary');
+    assert.ok(await p.isVisible('#text'));
+    await p.click('.flag');
+    await p.waitForURL(/\/zeme$/);
+    assert.ok((await p.content()).includes('vote.'));
+    await ctx.close();
+  });
+
+  // 6. PWA: manifest and service worker registration on secure origin (localhost).
   await check('PWA manifest', async () => {
     const p = await browser.newPage();
     const r = await p.goto(BASE + '/manifest.webmanifest');
@@ -106,7 +119,9 @@ async function check(name, fn) {
       ['desktop-light', { width: 1280, height: 900 }, 'light', '/'],
       ['desktop-dark', { width: 1280, height: 900 }, 'dark', '/'],
       ['mobile-light', { width: 390, height: 844 }, 'light', '/'],
-      ['mobile-dark', { width: 390, height: 844 }, 'dark', new URL(postURL).pathname],
+      ['mobile-dark', { width: 390, height: 844 }, 'dark', '/'],
+      ['mobile-post', { width: 390, height: 844 }, 'light', new URL(postURL).pathname],
+      ['tv-dark', { width: 1920, height: 1080 }, 'dark', '/'],
     ];
     for (const [name, vp, scheme, path] of shots) {
       const ctx = await browser.newContext({ viewport: vp, colorScheme: scheme, deviceScaleFactor: 2 });

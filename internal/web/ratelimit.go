@@ -1,24 +1,34 @@
 package web
 
 import (
+	"hash/maphash"
 	"sync"
 	"time"
 )
 
-// limiter implements fixed-window counters in memory. Keys contain client
-// IPs; they are kept only for the length of a window and never persisted.
+// limiter implements fixed-window counters and temporary bans in memory.
+// Keys contain client IPs; they live only for the length of a window or ban
+// and are never persisted or logged. Every operation is O(1).
+//
 // Limits are generous per IP because Czech mobile networks put many users
 // behind one address (CGNAT); per-browser limits are stricter.
 type limiter struct {
-	mu     sync.Mutex
 	rules  map[string]rule
-	counts map[string]*window
+	shards [64]shard
+	seed   maphash.Seed
 	now    func() time.Time
+}
+
+type shard struct {
+	mu     sync.Mutex
+	counts map[string]*window
+	bans   map[string]time.Time
 }
 
 type rule struct {
 	n   int
 	per time.Duration
+	ban time.Duration // >0: exceeding the limit bans the key for this long
 }
 
 type window struct {
@@ -27,27 +37,57 @@ type window struct {
 	per   time.Duration
 }
 
+// Flood protection: an IP sending more than BanThreshold requests per
+// minute is refused entirely for BanDuration.
+const (
+	BanThreshold = 1000
+	BanDuration  = 10 * time.Minute
+	// maxKeysPerShard bounds memory under a flood of spoofed/rotating keys.
+	maxKeysPerShard = 20000
+)
+
 func defaultRules() map[string]rule {
 	return map[string]rule{
-		"req":       {600, time.Minute},      // any request, per IP
-		"newtoken":  {30, time.Hour},         // new browser identities, per IP
-		"post":      {30, 10 * time.Minute},  // per IP
-		"post-t":    {3, 10 * time.Minute},   // per browser
-		"comment":   {120, 10 * time.Minute}, // per IP
-		"comment-t": {10, 10 * time.Minute},  // per browser
-		"vote":      {600, time.Minute},      // per IP
-		"vote-t":    {60, time.Minute},       // per browser
-		"report":    {100, time.Hour},        // per IP
-		"report-t":  {10, time.Hour},         // per browser
-		"search":    {60, time.Minute},       // per IP
-		"login":     {10, 15 * time.Minute},  // per IP
-		"appeal":    {10, time.Hour},         // per IP
+		"req":       {BanThreshold, time.Minute, BanDuration}, // any request, per IP
+		"newtoken":  {30, time.Hour, 0},                       // new browser identities, per IP
+		"post":      {30, 10 * time.Minute, 0},                // per IP
+		"post-t":    {3, 10 * time.Minute, 0},                 // per browser
+		"comment":   {120, 10 * time.Minute, 0},               // per IP
+		"comment-t": {10, 10 * time.Minute, 0},                // per browser
+		"vote":      {600, time.Minute, 0},                    // per IP
+		"vote-t":    {60, time.Minute, 0},                     // per browser
+		"report":    {100, time.Hour, 0},                      // per IP
+		"report-t":  {10, time.Hour, 0},                       // per browser
+		"search":    {60, time.Minute, 0},                     // per IP
+		"login":     {10, 15 * time.Minute, 0},                // per IP
+		"appeal":    {10, time.Hour, 0},                       // per IP
 	}
 }
 
 func newLimiter(now func() time.Time) *limiter {
-	l := &limiter{rules: defaultRules(), counts: map[string]*window{}, now: now}
+	l := &limiter{rules: defaultRules(), seed: maphash.MakeSeed(), now: now}
+	for i := range l.shards {
+		l.shards[i].counts = map[string]*window{}
+		l.shards[i].bans = map[string]time.Time{}
+	}
 	return l
+}
+
+func (l *limiter) shard(k string) *shard {
+	return &l.shards[maphash.String(l.seed, k)%uint64(len(l.shards))]
+}
+
+// banned reports whether key is currently banned for action and until when.
+func (l *limiter) banned(action, key string) (time.Time, bool) {
+	k := action + "|" + key
+	sh := l.shard(k)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	until, ok := sh.bans[k]
+	if ok && l.now().Before(until) {
+		return until, true
+	}
+	return time.Time{}, false
 }
 
 func (l *limiter) allow(action, key string) bool {
@@ -57,28 +97,51 @@ func (l *limiter) allow(action, key string) bool {
 	}
 	now := l.now()
 	k := action + "|" + key
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	w := l.counts[k]
+	sh := l.shard(k)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if until, ok := sh.bans[k]; ok {
+		if now.Before(until) {
+			return false
+		}
+		delete(sh.bans, k)
+	}
+	w := sh.counts[k]
 	if w == nil || now.Sub(w.start) >= r.per {
+		if w == nil && len(sh.counts) >= maxKeysPerShard {
+			// Table full (likely a distributed flood): refuse writes,
+			// keep serving reads. Network-level DDoS belongs to the CDN.
+			return action == "req"
+		}
 		w = &window{start: now, per: r.per}
-		l.counts[k] = w
+		sh.counts[k] = w
 	}
 	if w.n >= r.n {
+		if r.ban > 0 {
+			sh.bans[k] = now.Add(r.ban)
+		}
 		return false
 	}
 	w.n++
 	return true
 }
 
-// sweep drops expired windows so memory stays bounded.
+// sweep drops expired windows and bans so memory stays bounded.
 func (l *limiter) sweep() {
 	now := l.now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for k, w := range l.counts {
-		if now.Sub(w.start) >= w.per {
-			delete(l.counts, k)
+	for i := range l.shards {
+		sh := &l.shards[i]
+		sh.mu.Lock()
+		for k, w := range sh.counts {
+			if now.Sub(w.start) >= w.per {
+				delete(sh.counts, k)
+			}
 		}
+		for k, until := range sh.bans {
+			if !now.Before(until) {
+				delete(sh.bans, k)
+			}
+		}
+		sh.mu.Unlock()
 	}
 }

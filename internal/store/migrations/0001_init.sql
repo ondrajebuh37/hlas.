@@ -6,7 +6,7 @@
 CREATE TABLE posts (
     id            INTEGER PRIMARY KEY,
     created_at    INTEGER NOT NULL,            -- unix seconds
-    category      TEXT    NOT NULL,
+    country       TEXT    NOT NULL,            -- ISO code of the national space (CZ = hlas.)
     nickname      TEXT    NOT NULL DEFAULT '', -- '' = anonymous towards other users
     tripcode      TEXT    NOT NULL DEFAULT '', -- short tag that makes nickname impersonation visible
     body          TEXT    NOT NULL,
@@ -28,13 +28,29 @@ CREATE TABLE posts (
     removal_reason TEXT   NOT NULL DEFAULT '',
     is_test       INTEGER NOT NULL DEFAULT 0
 );
--- Each ordering index ends with id so the tie-breaker needs no extra sort.
-CREATE INDEX posts_new  ON posts(status, created_at DESC, id DESC);
-CREATE INDEX posts_hot  ON posts(status, hot DESC, id DESC);
-CREATE INDEX posts_top  ON posts(status, score_public, created_at);
-CREATE INDEX posts_cat  ON posts(category, status, created_at DESC, id DESC);
-CREATE INDEX posts_cat_hot ON posts(category, status, hot DESC, id DESC);
+-- Each ordering index ends with id so the tie-breaker needs no extra sort,
+-- and keyset pagination ("older than (t, id)") is a single index seek.
+CREATE INDEX posts_new  ON posts(country, status, created_at DESC, id DESC);
+CREATE INDEX posts_hot  ON posts(country, status, hot DESC, id DESC);
+CREATE INDEX posts_top  ON posts(country, status, score_public, created_at);
 CREATE INDEX posts_hash ON posts(content_hash, created_at);
+
+-- Hashtags. tag = normalised key (lowercase, no diacritics); label = first
+-- spelling seen, for display. Only used for filtering and the trending bar.
+CREATE TABLE tags (
+    tag   TEXT PRIMARY KEY,
+    label TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE post_tags (
+    tag        TEXT    NOT NULL,
+    post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    country    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (tag, post_id)
+) WITHOUT ROWID;
+CREATE INDEX post_tags_feed  ON post_tags(country, tag, created_at DESC, post_id DESC);
+CREATE INDEX post_tags_trend ON post_tags(country, created_at);
+CREATE INDEX post_tags_post  ON post_tags(post_id);
 
 -- One row per (post, browser). voter_key = HMAC(secret, browser token | post id),
 -- so the votes of one browser cannot be linked across posts from the DB alone.

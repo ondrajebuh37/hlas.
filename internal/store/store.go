@@ -46,20 +46,11 @@ type Store struct {
 	thrDay string
 	thrVal int
 
-	// "Best of" lists sort every post in a time window, so their id lists
-	// are cached briefly. They are the same for every reader.
-	topMu    sync.Mutex
-	topCache map[string]topEntry
-}
+	feeds feedCache
 
-type topEntry struct {
-	at   time.Time
-	ids  []int64
-	more bool
+	trendMu sync.Mutex
+	trend   map[string]trendEntry
 }
-
-// TopCacheTTL: how stale a "best of" list may be.
-const TopCacheTTL = 30 * time.Second
 
 func dsn(path string, readonly bool) string {
 	v := url.Values{}
@@ -79,7 +70,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	w.SetMaxOpenConns(1)
-	s := &Store{w: w, Now: time.Now, topCache: map[string]topEntry{}}
+	s := &Store{w: w, Now: time.Now, feeds: feedCache{m: map[string]feedEntry{}}, trend: map[string]trendEntry{}}
 	if err := s.migrate(); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("migrace: %w", err)
@@ -182,7 +173,11 @@ func (s *Store) PurgeTestData() (int64, error) {
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
-	return n, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	s.invalidateFeeds()
+	return n, nil
 }
 
 // Retention periods. Documented in PRIVACY.md.

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hlas-cz/hlas/internal/locale"
 	"github.com/hlas-cz/hlas/internal/mod"
 	"github.com/hlas-cz/hlas/internal/store"
 )
@@ -29,19 +30,30 @@ type Page struct {
 	Admin     *store.Moderator
 	AdminCSRF string
 	NoIndex   bool
+	Home      bool // the front page shows the poster-size wordmark
+	Country   locale.Country
+	Source    locale.Source
+	Threshold int
 	Data      any
+
+	now func() time.Time
+	srv *Server
 }
+
+// Translation helpers available in templates as {{$.T "key"}} etc.
+func (p Page) T(key string) string               { return tr(p.Country.Lang, key) }
+func (p Page) Tf(key string, a ...any) string    { return trf(p.Country.Lang, key, a...) }
+func (p Page) Plural(n int, base string) string  { return plural(p.Country.Lang, n, base) }
+func (p Page) Ago(t time.Time) string            { return p.srv.agoIn(p.Country.Lang, t) }
+func (p Page) Lang() string                      { return p.Country.Lang }
+func (p Page) Brand() string                     { return p.Country.Brand }
 
 func (s *Server) loadTemplates() error {
 	funcs := template.FuncMap{
-		"ago":        s.ago,
 		"iso":        func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"date":       func(t time.Time) string { return t.In(prague).Format("2. 1. 2006 15:04") },
 		"body":       renderBody,
-		"plural":     plural,
-		"topic":      store.TopicLabel,
-		"topics":     func() any { return store.Topics },
-		"sorts":      func() any { return store.Sorts },
+		"countries":  func() any { return locale.All },
 		"categories": func() any { return mod.Categories },
 		"rules":      func() any { return mod.Rules },
 		"catLabel":   catLabel,
@@ -56,7 +68,9 @@ func (s *Server) loadTemplates() error {
 			}
 			return m
 		},
-		"prev": func(n int) int { return n - 1 },
+		"list":    func(v ...string) []string { return v },
+		"feedurl": func(sort, tag string) string { return feedURL(sort, tag, "", 0) },
+		"prev":    func(n int) int { return n - 1 },
 		"next": func(n int) int { return n + 1 },
 	}
 	layout, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html")
@@ -64,7 +78,7 @@ func (s *Server) loadTemplates() error {
 		return err
 	}
 	pages := []string{"feed", "post", "compose", "report", "reported", "case", "search", "algorithm",
-		"transparency", "error", "offline", "admin_login", "admin_queue", "admin_case"}
+		"transparency", "error", "offline", "countries", "admin_login", "admin_queue", "admin_case"}
 	for slug := range staticPages {
 		pages = append(pages, "page_"+slug)
 	}
@@ -90,6 +104,13 @@ var prague = func() *time.Location {
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, p Page) {
 	p.Ver = s.assetVer
 	p.Cfg = s.cfg
+	p.srv = s
+	if p.Country.Code == "" {
+		p.Country, p.Source = s.country(r)
+	}
+	if p.Threshold == 0 {
+		p.Threshold, _ = s.st.Threshold()
+	}
 	if p.CSRF == "" {
 		p.CSRF = s.formToken(r)
 	}
@@ -120,7 +141,7 @@ func (s *Server) errorPage(w http.ResponseWriter, r *http.Request, status int, m
 		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
-	s.render(w, r, status, "error", Page{Title: "Chyba", NoIndex: true, Data: msg})
+	s.render(w, r, status, "error", Page{Title: "Chyba – hlas.", NoIndex: true, Data: msg})
 }
 
 func wantsJSON(r *http.Request) bool {
@@ -132,32 +153,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
-}
-
-func (s *Server) ago(t time.Time) string {
-	d := s.now().Sub(t)
-	switch {
-	case d < time.Minute:
-		return "právě teď"
-	case d < time.Hour:
-		return fmt.Sprintf("před %d min", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("před %d h", int(d.Hours()))
-	case d < 48*time.Hour:
-		return "včera"
-	}
-	return t.In(prague).Format("2. 1. 2006")
-}
-
-// plural picks the Czech plural form: 1 komentář, 2-4 komentáře, 5+ komentářů.
-func plural(n int, one, few, many string) string {
-	switch {
-	case n == 1:
-		return one
-	case n >= 2 && n <= 4:
-		return few
-	}
-	return many
 }
 
 func catLabel(id string) string {
@@ -179,9 +174,9 @@ func ruleTitle(id string) string {
 
 var urlRe = regexp.MustCompile(`https?://[^\s<>"'\x60]+`)
 
-// renderBody escapes user text and turns URLs into links. Everything is
-// escaped first-principles: only the literal <a> and <br> tags written here
-// are ever emitted as markup.
+// renderBody escapes user text and turns URLs and #hashtags into links.
+// Everything is escaped first: only the literal <a> and <br> tags written
+// here are ever emitted as markup.
 func renderBody(text string) template.HTML {
 	var b strings.Builder
 	for i, line := range strings.Split(text, "\n") {
@@ -192,7 +187,7 @@ func renderBody(text string) template.HTML {
 		for _, m := range urlRe.FindAllStringIndex(line, -1) {
 			u := strings.TrimRight(line[m[0]:m[1]], ".,;:!?)")
 			end := m[0] + len(u)
-			b.WriteString(html.EscapeString(line[last:m[0]]))
+			writeTags(&b, line[last:m[0]])
 			if pu, err := url.Parse(u); err == nil && (pu.Scheme == "http" || pu.Scheme == "https") && pu.Host != "" {
 				fmt.Fprintf(&b, `<a href="%s" rel="nofollow ugc noopener noreferrer">%s</a>`, html.EscapeString(pu.String()), html.EscapeString(u))
 			} else {
@@ -200,9 +195,22 @@ func renderBody(text string) template.HTML {
 			}
 			last = end
 		}
-		b.WriteString(html.EscapeString(line[last:]))
+		writeTags(&b, line[last:])
 	}
 	return template.HTML(b.String())
+}
+
+// writeTags escapes text and links hashtags, using the same rules as
+// store.ExtractTags so that every link leads to a real tag feed.
+func writeTags(b *strings.Builder, text string) {
+	last := 0
+	for _, loc := range store.ExtractTagSpans(text) {
+		b.WriteString(html.EscapeString(text[last:loc[0]]))
+		label := text[loc[0]+1 : loc[1]]
+		fmt.Fprintf(b, `<a class="tag" href="/?tag=%s">#%s</a>`, url.QueryEscape(store.NormalizeTag(label)), html.EscapeString(label))
+		last = loc[1]
+	}
+	b.WriteString(html.EscapeString(text[last:]))
 }
 
 // PostView is the template-facing representation of a post. Score fields are
@@ -211,8 +219,7 @@ func renderBody(text string) template.HTML {
 type PostView struct {
 	ID          int64
 	CreatedAt   time.Time
-	Topic       string
-	TopicID     string
+	Country     string
 	Nickname    string
 	Tripcode    string
 	Body        string
@@ -231,7 +238,7 @@ type PostView struct {
 
 func viewPost(p *store.Post, my int) PostView {
 	v := PostView{
-		ID: p.ID, CreatedAt: p.CreatedAt, Topic: store.TopicLabel(p.Category), TopicID: p.Category,
+		ID: p.ID, CreatedAt: p.CreatedAt, Country: p.Country,
 		Nickname: p.Nickname, Tripcode: p.Tripcode, Body: p.Body, URL: p.URL, My: my,
 		Comments: p.CommentCount, Status: p.Status, RemovalRule: p.RemovalRule, RemovalWhy: p.RemovalReason, IsTest: p.IsTest,
 	}
