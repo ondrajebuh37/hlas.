@@ -52,6 +52,37 @@ Jen příspěvky se zveřejněným skóre. Kdyby žebříček obsahoval i přís
 
 Řazeno výhradně chronologicky (ne podle skóre ani podle „relevance“), aby nešlo skryté skóre odhalovat dotazy.
 
+### 2.4 Trendy (hashtagy nahoře)
+
+```
+trendy(země) = 12 hashtagů s nejvíce viditelnými příspěvky za posledních 7 dní,
+               pořadí: počet příspěvků DESC, pak abecedně
+```
+
+- Hashtag = `#` na začátku slova + 2–30 písmen/číslic/`_`; max. 5 na příspěvek. Normalizace: malá písmena, bez diakritiky (`#ANO` = `#ano`, `#Škoda` = `#skoda`), zobrazuje se první použitý zápis.
+- **Žádný redakční zásah, žádná personalizace, žádné váhy podle strany či obsahu.** Každý příspěvek přispívá jedničkou; skóre ani počet hlasů trendy neovlivňují (skryté skóre tak nemůže uniknout ani tudy).
+- Přepočet nejvýše jednou za minutu na zemi (`TrendTTL`); čtení je O(1).
+- **Omezení:** kdo napíše hodně příspěvků s jedním hashtagem, posune ho nahoru. Brzdí to limity publikování (3 příspěvky / 10 min na prohlížeč, 30 / 10 min na IP) a zákaz duplicitního textu (24 h). Počty nezobrazujeme, aby trendy nesváděly k soutěžení. **EXPERIMENTÁLNÍ** okno 7 dní a limit 12.
+
+### 2.5 Země a značky
+
+Každá země je samostatný prostor (`posts.country`): vlastní feed, trendy i hranice zobrazení skóre se počítá z dat celé platformy. Značka se mění jen slovem: `hlas.` (CZ, SK), `głos.` (PL), `wahl.` (DE, AT), `vote.` (GB, US). Spuštěné země určuje `HLAS_COUNTRIES` (výchozí `CZ`).
+
+Výběr země pro požadavek (nic se neukládá kromě explicitní volby):
+
+1. vlastní volba (cookie `z`, nastaví se jen tlačítkem na `/zeme`),
+2. země z hlavičky důvěryhodné proxy (např. `CF-IPCountry` od Cloudflare) — **jen pokud je země spuštěná**,
+3. jazyk prohlížeče (`Accept-Language`) — jen spuštěné země,
+4. výchozí země.
+
+Vlajka uprostřed hlavičky ukazuje vybranou zemi; stránka `/zeme` říká, *podle čeho* byla vybrána (poloha / jazyk / volba).
+
+### 2.6 Stránkování a cache
+
+- „Nejnovější“ a „Relevantní“ používají **keyset stránkování** (`?po=…` = poslední `(čas, id)` resp. `(hot, id)`): každá stránka je jedno vyhledání v indexu, nezávisle na hloubce. Kurzor „Relevantní“ obsahuje `hot`, které počítá se skrytým skóre jako s 0 — nic neprozradí.
+- „Nejlepší“ žebříčky mají klasické stránky (max. 50).
+- Feed je pro všechny čtenáře stejný, proto se výsledek drží 2 s v paměti (`FeedCacheTTL`); nový, smazaný nebo moderovaný příspěvek cache okamžitě zneplatní. Hlas ji nezneplatní: skóre na stránce může být až 2 s staré, vlastní hlas čtenáře se čte vždy čerstvě. Čtenářům bez cookie se posílá rovnou hotová zkomprimovaná stránka.
+
 ---
 
 ## 3. Adaptivní skrývání skóre
@@ -127,7 +158,7 @@ Interpretace α = 0,2: skóre se zveřejní, když příspěvek získá zhruba p
 
 ### 3.6 Omezení
 
-- Hranice je platformová, ne tematická: témata s menší aktivitou budou mít skóre skryté déle.
+- Hranice je platformová, ne tematická ani národní: hashtagy či země s menší aktivitou budou mít skóre skryté déle.
 - Příspěvky, které nikdy nedosáhnou `T`, mají skóre skryté trvale. To je záměr — malý vzorek hlasů nemá vypovídací hodnotu.
 - Ochrana proti opakovanému hlasování je slabší než u systémů s účty (viz PRIVACY.md).
 
@@ -147,3 +178,7 @@ Interpretace α = 0,2: skóre se zveřejní, když příspěvek získá zhruba p
 | změna / odebrání / duplicitní hlas | `TestVoteChangeRemoveDuplicate`, `TestVoteToggleAndChange` |
 | záporné skóre nic neodstraní | `TestSorting` |
 | žebříčky bez skrytých příspěvků, okna den/týden | `TestSorting`, `TestHiddenScoreDoesNotAffectOrdering` |
+| trendy: pořadí, normalizace, okno, oddělení zemí | `TestTagsAndTrending`, `TestHashtagsAndTrendingBar` |
+| keyset stránkování bez duplicit, nepřátelské kurzory | `TestKeysetPagination`, `TestKeysetPagerLinks` |
+| cache feedu a stránek | `TestFeedCache`, `TestAnonymousPageCache` |
+| výběr země | `TestResolve`, `TestCountries` |

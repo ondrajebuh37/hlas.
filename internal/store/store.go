@@ -50,11 +50,17 @@ type Store struct {
 
 	trendMu sync.Mutex
 	trend   map[string]trendEntry
+
+	statsMu sync.Mutex
+	stats   Stats
+	statsAt time.Time
 }
 
 func dsn(path string, readonly bool) string {
 	v := url.Values{}
-	for _, p := range []string{"journal_mode(WAL)", "busy_timeout(5000)", "foreign_keys(1)", "synchronous(NORMAL)"} {
+	// secure_delete: erased text (author deletion, retention purge) is
+	// overwritten with zeros instead of lingering in free pages.
+	for _, p := range []string{"journal_mode(WAL)", "busy_timeout(5000)", "foreign_keys(1)", "synchronous(NORMAL)", "secure_delete(1)"} {
 		v.Add("_pragma", p)
 	}
 	if readonly {
@@ -82,7 +88,20 @@ func Open(path string) (*Store, error) {
 	}
 	r.SetMaxOpenConns(runtime.NumCPU() * 4)
 	s.r = r
+	s.Optimize()
 	return s, nil
+}
+
+// Optimize refreshes the query planner's statistics (sqlite-specific). Run
+// at start and daily: without statistics SQLite may pick a scan over an index.
+func (s *Store) Optimize() {
+	s.w.Exec(`PRAGMA optimize=0x10002`)
+}
+
+// Checkpoint moves the WAL into the main file and truncates it, so erased
+// text does not survive in the log (review M5).
+func (s *Store) Checkpoint() {
+	s.w.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 }
 
 func (s *Store) Close() error {
@@ -182,9 +201,8 @@ func (s *Store) PurgeTestData() (int64, error) {
 
 // Retention periods. Documented in PRIVACY.md.
 const (
-	RetentionContact       = 180 * 24 * 3600 // optional notifier contact on reports
-	RetentionRemovedBody   = 180 * 24 * 3600 // body of moderated content, kept for appeals and legal requests
-	RetentionAdminSessions = 12 * 3600
+	RetentionContact     = 180 * 24 * 3600 // optional notifier contact on reports
+	RetentionRemovedBody = 180 * 24 * 3600 // body of moderated content, kept for appeals and legal requests
 )
 
 // Purge enforces the retention periods. Run periodically.
@@ -195,11 +213,17 @@ func (s *Store) Purge() error {
 		args []any
 	}{
 		{`UPDATE reports SET contact='' WHERE contact != '' AND created_at < ?`, []any{now - RetentionContact}},
-		{`UPDATE posts SET body='', url='' WHERE status='removed' AND body != '' AND id IN (
-			SELECT target_id FROM cases WHERE target_type='post' AND status IN ('decided','closed') AND COALESCE(appeal_decided_at, decided_at) < ?)`, []any{now - RetentionRemovedBody}},
-		{`UPDATE comments SET body='' WHERE status='removed' AND body != '' AND id IN (
-			SELECT target_id FROM cases WHERE target_type='comment' AND status IN ('decided','closed') AND COALESCE(appeal_decided_at, decided_at) < ?)`, []any{now - RetentionRemovedBody}},
-		{`DELETE FROM admin_sessions WHERE created_at < ?`, []any{now - RetentionAdminSessions}},
+		// Erase removed content only when nothing about it is still pending:
+		// no case touched it within the retention period and no case is open.
+		// Checking "any old case" instead would erase a freshly removed post
+		// whose earlier case is old, destroying evidence for the new appeal.
+		{`UPDATE posts SET body='', url='' WHERE status='removed' AND body != '' AND NOT EXISTS (
+			SELECT 1 FROM cases c WHERE c.target_type='post' AND c.target_id = posts.id AND (
+				c.status IN ('open','appealed') OR c.decided_at IS NULL OR COALESCE(c.appeal_decided_at, c.decided_at) >= ?))`, []any{now - RetentionRemovedBody}},
+		{`UPDATE comments SET body='' WHERE status='removed' AND body != '' AND NOT EXISTS (
+			SELECT 1 FROM cases c WHERE c.target_type='comment' AND c.target_id = comments.id AND (
+				c.status IN ('open','appealed') OR c.decided_at IS NULL OR COALESCE(c.appeal_decided_at, c.decided_at) >= ?))`, []any{now - RetentionRemovedBody}},
+		{`DELETE FROM admin_sessions WHERE created_at < ?`, []any{now - SessionMaxAge}},
 	}
 	for _, st := range stmts {
 		if _, err := s.w.Exec(st.q, st.args...); err != nil {

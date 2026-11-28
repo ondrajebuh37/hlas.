@@ -65,18 +65,39 @@ func RuleByID(id string) (Rule, bool) {
 	return Rule{}, false
 }
 
-// ReporterWeight discounts reports from very new browser tokens. Fresh tokens
-// are cheap to create, so they are the main tool of coordinated reporting.
-// The weight only influences queue order, never the decision.
-func ReporterWeight(tokenAgeSeconds int64) float64 {
+// AgeTier buckets the age of a browser identity. Only the bucket is stored
+// (see migration comment on reports.reporter_tier).
+func AgeTier(tokenAgeSeconds int64) int {
 	switch {
 	case tokenAgeSeconds >= 24*3600:
-		return 1
+		return 2
 	case tokenAgeSeconds >= 3600:
-		return 0.5
-	default:
-		return 0.25
+		return 1
 	}
+	return 0
+}
+
+// ReporterWeight discounts reports from very new browser identities. Fresh
+// identities are cheap to create, so they are the main tool of coordinated
+// reporting. The weight only influences queue order, never the decision.
+func ReporterWeight(tier int) float64 {
+	switch tier {
+	case 2:
+		return 1
+	case 1:
+		return 0.5
+	}
+	return 0.25
+}
+
+// EffectiveSeverity scales a category's severity by the summed weight of
+// the reporters who chose it, between 60 % (one brand-new identity) and
+// 100 % (weight ≥ 1, e.g. one identity older than a day). This keeps a
+// single credible severe report at the top of the queue while a burst of
+// fresh identities cannot claim "violence" to jump it and trigger e-mails.
+func EffectiveSeverity(severity int, weight float64) int {
+	f := math.Min(1, math.Max(0.6, weight))
+	return int(math.Round(float64(severity) * f))
 }
 
 // Burst detection: this many reports on one case within BurstWindow seconds

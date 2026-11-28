@@ -34,7 +34,7 @@ Odkaz: {{.}}{{end}}</pre>
 <h2>Hlášení</h2>
 <table>
 <thead><tr><th scope="col">Čas</th><th scope="col">Kategorie</th><th scope="col">Stáří identity</th><th scope="col">Odůvodnění</th><th scope="col">Kontakt</th></tr></thead>
-<tbody>{{range .Reports}}<tr><td>{{date .CreatedAt}}</td><td>{{catLabel .Category}}</td><td>{{if lt .Age 3600}}&lt; 1 h{{else if lt .Age 86400}}&lt; 1 den{{else}}≥ 1 den{{end}}</td><td>{{.Note}}</td><td>{{.Contact}}</td></tr>{{end}}</tbody>
+<tbody>{{range .Reports}}<tr><td>{{date .CreatedAt}}</td><td>{{catLabel .Category}}</td><td>{{if eq .Tier 0}}&lt; 1 h{{else if eq .Tier 1}}&lt; 1 den{{else}}≥ 1 den{{end}}</td><td>{{.Note}}</td><td>{{.Contact}}</td></tr>{{end}}</tbody>
 </table>
 
 {{if eq $c.Status "open"}}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,17 +12,19 @@ import (
 )
 
 type Post struct {
-	ID            int64
-	CreatedAt     time.Time
-	Country       string
-	Nickname      string
-	Tripcode      string
-	Body          string
-	URL           string
-	AuthorKey     []byte
-	Nonce         []byte
-	Up, Down      int
-	score         int // unexported on purpose: read through PublicScore only
+	ID        int64
+	CreatedAt time.Time
+	Country   string
+	Nickname  string
+	Tripcode  string
+	Body      string
+	URL       string
+	AuthorKey []byte
+	Nonce     []byte
+	// up, down and score are unexported on purpose: while the score is
+	// hidden, up-down would reveal it. Read them through PublicScore only.
+	up, down      int
+	score         int
 	ScorePublic   bool
 	hot           float64
 	CommentCount  int
@@ -38,7 +41,7 @@ func (p *Post) PublicScore() (score, up, down int, ok bool) {
 	if !p.ScorePublic {
 		return 0, 0, 0, false
 	}
-	return p.score, p.Up, p.Down, true
+	return p.score, p.up, p.down, true
 }
 
 type NewPost struct {
@@ -50,6 +53,9 @@ type NewPost struct {
 	AuthorKey []byte
 	Nonce     []byte
 	IsTest    bool
+	// TrendKeys maps a tag key to the author's per-tag-per-day key (see
+	// post_tags.trend_key). A missing entry counts the post as its own author.
+	TrendKeys map[string][]byte
 }
 
 // ContentHash normalises whitespace and case so trivial variations of the
@@ -74,11 +80,11 @@ func (s *Store) CreatePost(p NewPost) (int64, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	var dup int
-	if err := tx.QueryRow(`SELECT count(*) FROM posts WHERE content_hash = ? AND created_at > ?`, h, now-DuplicateWindow).Scan(&dup); err != nil {
+	var dup bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM posts WHERE content_hash = ? AND created_at > ?)`, h, now-DuplicateWindow).Scan(&dup); err != nil {
 		return 0, err
 	}
-	if dup > 0 {
+	if dup {
 		return 0, ErrDuplicate
 	}
 	res, err := tx.Exec(`INSERT INTO posts (created_at, country, nickname, tripcode, body, url, author_key, nonce, content_hash, hot, is_test)
@@ -93,7 +99,11 @@ func (s *Store) CreatePost(p NewPost) (int64, error) {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO tags (tag, label) VALUES (?, ?)`, t.Key, t.Label); err != nil {
 			return 0, err
 		}
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO post_tags (tag, post_id, country, created_at) VALUES (?, ?, ?, ?)`, t.Key, id, p.Country, now); err != nil {
+		tk := p.TrendKeys[t.Key]
+		if tk == nil {
+			tk = []byte("post:" + strconv.FormatInt(id, 10))
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO post_tags (tag, post_id, country, created_at, trend_key) VALUES (?, ?, ?, ?, ?)`, t.Key, id, p.Country, now, tk); err != nil {
 			return 0, err
 		}
 	}
@@ -111,7 +121,7 @@ func scanPost(sc interface{ Scan(...any) error }) (*Post, error) {
 	var created int64
 	var pub, test int
 	err := sc.Scan(&p.ID, &created, &p.Country, &p.Nickname, &p.Tripcode, &p.Body, &p.URL, &p.AuthorKey, &p.Nonce,
-		&p.Up, &p.Down, &p.score, &pub, &p.hot, &p.CommentCount, &p.Status, &p.RemovalRule, &p.RemovalReason, &test)
+		&p.up, &p.down, &p.score, &pub, &p.hot, &p.CommentCount, &p.Status, &p.RemovalRule, &p.RemovalReason, &test)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +164,7 @@ func (s *Store) DeleteOwnPost(id int64) error {
 		return err
 	}
 	s.invalidateFeeds()
+	s.Checkpoint()
 	return nil
 }
 

@@ -45,7 +45,7 @@ func BenchmarkVote(b *testing.B) {
 		i := 0
 		for pb.Next() {
 			i++
-			e.st.Vote(int64(i%1000+1), []byte(fmt.Sprintf("v%d-%p", i, pb)), 1)
+			e.st.Vote(int64(i%1000+1), []byte(fmt.Sprintf("v%d-%p", i, pb)), 1, true)
 		}
 	})
 }

@@ -9,7 +9,7 @@
 <section class="note">
 <h2>{{$g.T "reasons"}}</h2>
 <p><b>{{ruleTitle .Post.RemovalRule}}</b> — {{.Post.RemovalWhy}}</p>
-{{with .Case}}<p class="mut sm"><a href="/pripad/{{.ID}}">#{{.ID}}</a> · {{date .DecidedAt}}{{if $.Data.CanAppeal}} · <a href="/pripad/{{.ID}}">Požádat o přezkum</a>{{end}}</p>{{end}}
+{{with .Case}}<p class="mut sm"><a href="/pripad/{{.ID}}">#{{.ID}}</a> · {{date .DecidedAt}}{{if $.Data.CanAppeal}} · <a href="/pripad/{{.ID}}">{{$g.T "appeal"}}</a>{{end}}</p>{{end}}
 </section>
 {{end}}
 
@@ -21,10 +21,11 @@
 {{end}}
 
 <section id="komentare" class="comments">
-<h2>{{len .Comments}} {{$g.Plural (len .Comments) "comments"}}</h2>
+<h2>{{.Post.Comments}} {{$g.Plural .Post.Comments "comments"}}</h2>
+{{if gt .Post.Comments (len .Comments)}}<p class="mut sm">{{$g.Tf "comments.older" (sub .Post.Comments (len .Comments))}}</p>{{end}}
 {{range .Comments}}
 <article class="comment" id="k{{.ID}}">
-<p class="meta">{{if .Nickname}}<b>{{.Nickname}}</b> <span class="trip">#{{.Tripcode}}</span>{{else}}<span>{{$g.T "anon"}}</span>{{end}} · <a href="#k{{.ID}}"><time datetime="{{iso .CreatedAt}}">{{$g.Ago .CreatedAt}}</time></a>{{if .IsTest}} · <b class="badge">{{$g.T "test"}}</b>{{end}}
+<p class="meta">{{if .Nickname}}<b>{{.Nickname}}</b> <span class="trip">#{{.Tripcode}}</span>{{else}}<span>{{$g.T "anon"}}</span>{{end}} · <a href="#k{{.ID}}"><time datetime="{{iso .CreatedAt}}">{{$g.Ago .CreatedAt}}</time></a>{{if .IsTest}} <b class="badge">{{$g.T "test"}}</b>{{end}}
 {{if eq .Status "visible"}} · <a href="/nahlasit?k={{.ID}}" rel="nofollow">{{$g.T "report"}}</a>{{if .Own}} · <form method="post" action="/k/{{.ID}}/smazat" class="inline" data-confirm="{{$g.T "delete.confirm"}}"><input type="hidden" name="csrf" value="{{$g.CSRF}}"><button class="link">{{$g.T "delete"}}</button></form>{{end}}{{end}}</p>
 {{if eq .Status "visible"}}<p class="body">{{body .Body}}</p>
 {{else if eq .Status "removed"}}<p class="gone">{{$g.Tf "removed.mod" (ruleTitle .RemovalRule)}} {{.RemovalReason}}</p>

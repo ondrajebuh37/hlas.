@@ -11,7 +11,7 @@ Ukládáme jen to, bez čeho služba nefunguje. Každý sloupec v `internal/stor
 
 | Údaj | Kde | Účel | Doba uložení | Kdo má přístup |
 |---|---|---|---|---|
-| Text, odkaz, přezdívka, téma, čas příspěvku/komentáře | `posts`, `comments` | samotný obsah | do smazání autorem (text se okamžitě vymaže) nebo moderací | veřejně |
+| Text, odkaz, přezdívka, hashtagy, země (prostor), čas příspěvku/komentáře | `posts`, `comments`, `post_tags`, `tags` | samotný obsah | do smazání autorem (text se okamžitě vymaže) nebo moderací | veřejně |
 | Tripcode (4 znaky) | `posts.tripcode` | odlišení stejné přezdívky z různých prohlížečů (proti vydávání se za jiného) | s obsahem | veřejně |
 | `author_key` + `nonce` | `posts`, `comments` | ověření „to je můj příspěvek“ (smazání, přezkum) | s obsahem | provozovatel (DB) |
 | `content_hash` | `posts` | odmítnutí duplicitního spamu (24 h) | s obsahem | provozovatel |
@@ -23,11 +23,16 @@ Ukládáme jen to, bez čeho služba nefunguje. Každý sloupec v `internal/stor
 | Admin relace: SHA-256 tokenu, CSRF, časy | `admin_sessions` | přihlášení | max. 12 h | — |
 | Auditní záznam moderace | `mod_log` | odpovědnost moderátorů | trvale | moderátoři |
 | Denní hranice skóre | `thresholds` | transparentnost algoritmu | trvale | veřejně |
+| Cookie `z` (kód země) | jen v prohlížeči | vlastní volba země na `/zeme`; nastaví se **jen** po kliknutí | 400 dní | nikdo kromě prohlížeče |
+
+## Poloha
+
+Poloha slouží **jen** k předvýběru země (vlajka nahoře) a ničemu jinému. Aplikace sama žádnou databázi poloh nemá a IP adresu nepřekládá: zemi čte z hlavičky, kterou přidá důvěryhodná proxy (např. `CF-IPCountry` od Cloudflare), jen pokud ji provozovatel výslovně povolí (`HLAS_TRUST_PROXY=cloudflare` nebo `HLAS_GEO_HEADER`). Bez proxy se použije jazyk prohlížeče. Hodnota se použije pro jeden požadavek a **nikam se neukládá ani neloguje**; cookie `z` vznikne jen vlastní volbou.
 
 ## Co se neukládá
 
 - **IP adresy** — pouze v operační paměti pro limity rychlosti (`internal/web/ratelimit.go`), okno max. 1 h, nikdy na disk ani do logu. Ukázkový `deploy/Caddyfile` vypíná přístupové logy reverzní proxy.
-- User-Agent, otisk zařízení (fingerprinting), poloha, historie prohlížení, doporučovací profily.
+- User-Agent, otisk zařízení (fingerprinting), poloha (viz výše), historie prohlížení, doporučovací profily.
 - E-mail ani jméno autorů. Nejsou účty.
 - Žádné externí skripty, fonty, analytika, CDN — CSP `default-src 'none'` to vynucuje i technicky.
 

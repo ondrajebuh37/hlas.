@@ -13,9 +13,20 @@
     e.preventDefault();
     var f = b.form, fd = new FormData(f);
     fd.append('v', b.value);
+    // Fall back to a normal submit only if the request never reached the
+    // server: re-sending a vote that did arrive would toggle it off again.
     fetch(f.action, { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } })
-      .then(function (r) { if (!r.ok) throw r; return r.json(); })
-      .then(function (d) {
+      .then(function (r) {
+        return r.json().then(function (d) {
+          if (!r.ok) { if (d && d.error) window.alert(d.error); return; }
+          apply(d);
+        }, function () {});
+      }, function () {
+        var h = document.createElement('input');
+        h.type = 'hidden'; h.name = 'v'; h.value = b.value;
+        f.appendChild(h); f.submit();
+      });
+    function apply(d) {
         f.querySelector('.up').setAttribute('aria-pressed', d.my === 1 ? 'true' : 'false');
         f.querySelector('.down').setAttribute('aria-pressed', d.my === -1 ? 'true' : 'false');
         if (d.public) {
@@ -25,12 +36,7 @@
           s.textContent = d.score > 0 ? '+' + d.score : String(d.score);
           s.title = d.up + ' / ' + d.down;
         }
-      })
-      .catch(function () {
-        var h = document.createElement('input');
-        h.type = 'hidden'; h.name = 'v'; h.value = b.value;
-        f.appendChild(h); f.submit();
-      });
+    }
   });
 
   // Share: native sheet, else copy the link.

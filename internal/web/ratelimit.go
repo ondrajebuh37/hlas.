@@ -90,11 +90,28 @@ func (l *limiter) banned(action, key string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func (l *limiter) allow(action, key string) bool {
+// allowKeys checks a client's keys from the most to the least specific.
+// The i-th key (e.g. IPv6 /64, /56, /48) gets 4^i times the base limit, so a
+// household that rotates /64s still hits the wider limit. It stops at the
+// first refusal, so one noisy /64 cannot exhaust (or get banned) its whole
+// /56 or /48. O(number of keys) = O(1).
+func (l *limiter) allowKeys(action string, keys []string) bool {
+	for i, k := range keys {
+		if !l.allowN(action, k, 1<<(2*i)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *limiter) allow(action, key string) bool { return l.allowN(action, key, 1) }
+
+func (l *limiter) allowN(action, key string, mult int) bool {
 	r, ok := l.rules[action]
 	if !ok {
 		return true
 	}
+	r.n *= mult
 	now := l.now()
 	k := action + "|" + key
 	sh := l.shard(k)
@@ -109,8 +126,9 @@ func (l *limiter) allow(action, key string) bool {
 	w := sh.counts[k]
 	if w == nil || now.Sub(w.start) >= r.per {
 		if w == nil && len(sh.counts) >= maxKeysPerShard {
-			// Table full (likely a distributed flood): refuse writes,
-			// keep serving reads. Network-level DDoS belongs to the CDN.
+			// Table full (likely a distributed flood): let plain requests
+			// through, refuse every limited action (writes, search, login).
+			// Network-level DDoS belongs to the CDN.
 			return action == "req"
 		}
 		w = &window{start: now, per: r.per}

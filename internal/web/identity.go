@@ -30,7 +30,26 @@ import (
 // This is a pseudonymous browser identity, not a person: clearing cookies
 // yields a new identity. See PRIVACY.md for the trade-off.
 
-const cookieName = "h"
+// Cookie names. In production the __Host- / __Secure- prefixes make the
+// browser refuse cookies set by a sibling subdomain or over plain HTTP, so
+// nobody can plant their own identity on a visitor (cookie tossing).
+func (s *Server) tokenCookie() string {
+	if s.cfg.Production {
+		return "__Host-h"
+	}
+	return "h"
+}
+
+func (s *Server) adminCookie() string {
+	if s.cfg.Production {
+		return "__Secure-ha"
+	}
+	return "ha"
+}
+
+// TokenMaxAge: browser identities older than this are no longer accepted
+// (matches the cookie lifetime).
+const TokenMaxAge = 400 * 24 * 3600
 
 type token struct {
 	raw    []byte // 16 random bytes
@@ -57,7 +76,7 @@ func (s *Server) encodeToken(t *token) string {
 }
 
 func (s *Server) readToken(r *http.Request) *token {
-	c, err := r.Cookie(cookieName)
+	c, err := r.Cookie(s.tokenCookie())
 	if err != nil {
 		return nil
 	}
@@ -74,7 +93,7 @@ func (s *Server) readToken(r *http.Request) *token {
 		return nil
 	}
 	issued := int64(binary.BigEndian.Uint64(raw[16:]))
-	if issued > s.now().Unix()+60 {
+	if now := s.now().Unix(); issued > now+60 || now-issued > TokenMaxAge {
 		return nil
 	}
 	return &token{raw: raw[:16], issued: issued}
@@ -87,14 +106,14 @@ func (s *Server) ensureToken(w http.ResponseWriter, r *http.Request) (*token, bo
 	if t := s.readToken(r); t != nil {
 		return t, true
 	}
-	if !s.limits.allow("newtoken", clientKey(r, s.cfg.TrustProxy)) {
+	if !s.allowIP(r, "newtoken") {
 		return nil, false
 	}
 	t := &token{raw: make([]byte, 16), issued: s.now().Unix()}
 	rand.Read(t.raw)
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: s.encodeToken(t), Path: "/",
-		MaxAge: 400 * 24 * 3600, HttpOnly: true, Secure: s.cfg.Production, SameSite: http.SameSiteLaxMode,
+		Name: s.tokenCookie(), Value: s.encodeToken(t), Path: "/",
+		MaxAge: TokenMaxAge, HttpOnly: true, Secure: s.cfg.Production, SameSite: http.SameSiteLaxMode,
 	})
 	return t, true
 }
@@ -172,7 +191,7 @@ const (
 // signed form token must be valid. A token rendered before the browser had a
 // cookie ("anon") is accepted only together with a matching Origin/Referer.
 func (s *Server) checkForm(r *http.Request, slow bool) formCheck {
-	origin := sameOrigin(r)
+	origin := s.sameOrigin(r)
 	if origin == originMismatch {
 		return formBad
 	}
@@ -215,10 +234,19 @@ const (
 	originMismatch
 )
 
-func sameOrigin(r *http.Request) originResult {
+// sameOrigin compares Origin (or Referer) with the site. With HLAS_BASE_URL
+// configured, scheme and host must both match it (so an http:// page cannot
+// post to the https:// site); without it, the request's Host is used.
+func (s *Server) sameOrigin(r *http.Request) originResult {
 	check := func(v string) originResult {
 		u, err := url.Parse(v)
 		if err != nil || u.Host == "" {
+			return originMismatch
+		}
+		if s.base != nil {
+			if strings.EqualFold(u.Scheme, s.base.Scheme) && strings.EqualFold(u.Host, s.base.Host) {
+				return originMatch
+			}
 			return originMismatch
 		}
 		if strings.EqualFold(u.Host, r.Host) {
@@ -235,10 +263,14 @@ func sameOrigin(r *http.Request) originResult {
 	return originUnknown
 }
 
-// clientKey identifies a client for rate limiting only. It lives in memory
-// and is never written to disk or logs. IPv6 clients are grouped by /64,
-// since a single subscriber usually controls a whole /64.
-func clientKey(r *http.Request, trust string) string {
+// clientKeys identifies a client for rate limiting only. The keys live in
+// memory and are never written to disk or logs.
+//
+// IPv4: the address. IPv6: the /64, /56 and /48 prefixes. One subscriber
+// usually controls a whole /64 and often a /56 or /48, so limits apply at
+// every level with growing allowances (see limiter.allowKeys); otherwise a
+// single home connection could rotate through 256 or 65 536 /64s.
+func clientKeys(r *http.Request, trust string) []string {
 	ip := ""
 	switch trust {
 	case "cloudflare":
@@ -254,10 +286,19 @@ func clientKey(r *http.Request, trust string) string {
 	}
 	p := net.ParseIP(ip)
 	if p == nil {
-		return "?"
+		return []string{"?"}
 	}
-	if p.To4() == nil {
-		return p.Mask(net.CIDRMask(64, 128)).String()
+	if v4 := p.To4(); v4 != nil {
+		return []string{v4.String()}
 	}
-	return p.String()
+	return []string{
+		p.Mask(net.CIDRMask(64, 128)).String() + "/64",
+		p.Mask(net.CIDRMask(56, 128)).String() + "/56",
+		p.Mask(net.CIDRMask(48, 128)).String() + "/48",
+	}
+}
+
+// allowIP applies an action's per-network limit to every key of the client.
+func (s *Server) allowIP(r *http.Request, action string) bool {
+	return s.limits.allowKeys(action, clientKeys(r, s.cfg.TrustProxy))
 }

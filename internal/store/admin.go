@@ -85,17 +85,28 @@ const (
 	LockoutSeconds  = 15 * 60
 )
 
+// LoginFailed counts a failure and locks the account after MaxFailedLogins.
+// Two single-statement updates on the single writer connection: concurrent
+// failures cannot lose counts.
 func (s *Store) LoginFailed(id int64) error {
-	m, err := s.ModeratorByID(id)
-	if err != nil {
+	if _, err := s.w.Exec(`UPDATE moderators SET failed_logins = failed_logins + 1 WHERE id = ?`, id); err != nil {
 		return err
 	}
-	failed, locked := m.Failed+1, m.LockedUntil
-	if failed >= MaxFailedLogins {
-		failed, locked = 0, s.now()+LockoutSeconds
-	}
-	_, err = s.w.Exec(`UPDATE moderators SET failed_logins = ?, locked_until = ? WHERE id = ?`, failed, locked, id)
+	_, err := s.w.Exec(`UPDATE moderators SET failed_logins = 0, locked_until = ? WHERE id = ? AND failed_logins >= ?`,
+		s.now()+LockoutSeconds, id, MaxFailedLogins)
 	return err
+}
+
+// UseTOTPStep records the time step of an accepted code. It returns false if
+// that step (or a later one) was already used, so a captured code cannot be
+// replayed within its validity window.
+func (s *Store) UseTOTPStep(id, step int64) (bool, error) {
+	res, err := s.w.Exec(`UPDATE moderators SET totp_step = ? WHERE id = ? AND totp_step < ?`, step, id, step)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
 }
 
 func (s *Store) LoginOK(id int64) error {

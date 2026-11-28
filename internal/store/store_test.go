@@ -57,32 +57,32 @@ func TestCreateAndDuplicate(t *testing.T) {
 func TestVoteChangeRemoveDuplicate(t *testing.T) {
 	s, _ := newStore(t)
 	id := mkPost(t, s, "x")
-	r, err := s.Vote(id, key("v1"), 1)
+	r, err := s.Vote(id, key("v1"), 1, true)
 	if err != nil || r.My != 1 || r.Public {
 		t.Fatalf("%+v %v", r, err)
 	}
 	// duplicate vote from same key changes nothing
-	s.Vote(id, key("v1"), 1)
+	s.Vote(id, key("v1"), 1, true)
 	p, _ := s.GetPost(id)
-	if p.Up != 1 || p.Down != 0 {
-		t.Fatalf("duplicate vote counted: %d/%d", p.Up, p.Down)
+	if p.up != 1 || p.down != 0 {
+		t.Fatalf("duplicate vote counted: %d/%d", p.up, p.down)
 	}
 	// change
-	s.Vote(id, key("v1"), -1)
+	s.Vote(id, key("v1"), -1, true)
 	p, _ = s.GetPost(id)
-	if p.Up != 0 || p.Down != 1 || p.score != -1 {
-		t.Fatalf("change failed: %d/%d %d", p.Up, p.Down, p.score)
+	if p.up != 0 || p.down != 1 || p.score != -1 {
+		t.Fatalf("change failed: %d/%d %d", p.up, p.down, p.score)
 	}
 	// remove
-	s.Vote(id, key("v1"), 0)
+	s.Vote(id, key("v1"), 0, true)
 	p, _ = s.GetPost(id)
-	if p.Up != 0 || p.Down != 0 || p.score != 0 {
+	if p.up != 0 || p.down != 0 || p.score != 0 {
 		t.Fatalf("remove failed")
 	}
-	if _, err := s.Vote(id, key("v1"), 2); err == nil {
+	if _, err := s.Vote(id, key("v1"), 2, true); err == nil {
 		t.Fatal("invalid value accepted")
 	}
-	if _, err := s.Vote(9999, key("v1"), 1); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Vote(9999, key("v1"), 1, true); !errors.Is(err, ErrNotFound) {
 		t.Fatal("vote on missing post")
 	}
 }
@@ -91,7 +91,7 @@ func TestScoreHiddenUntilThresholdAndNeverRehidden(t *testing.T) {
 	s, _ := newStore(t)
 	id := mkPost(t, s, "x")
 	for i := 0; i < 4; i++ {
-		r, _ := s.Vote(id, key(fmt.Sprint("v", i)), 1)
+		r, _ := s.Vote(id, key(fmt.Sprint("v", i)), 1, true)
 		if r.Public {
 			t.Fatalf("revealed after %d votes", i+1)
 		}
@@ -104,13 +104,13 @@ func TestScoreHiddenUntilThresholdAndNeverRehidden(t *testing.T) {
 		}
 	}
 	// 5th vote counts total votes, even a downvote
-	r, _ := s.Vote(id, key("v4"), -1)
+	r, _ := s.Vote(id, key("v4"), -1, true)
 	if !r.Public || r.Score != 3 {
 		t.Fatalf("should reveal at 5 total votes: %+v", r)
 	}
 	// removing votes does not re-hide
 	for i := 0; i < 5; i++ {
-		s.Vote(id, key(fmt.Sprint("v", i)), 0)
+		s.Vote(id, key(fmt.Sprint("v", i)), 0, true)
 	}
 	p, _ := s.GetPost(id)
 	if sc, _, _, ok := p.PublicScore(); !ok || sc != 0 {
@@ -125,8 +125,8 @@ func TestHiddenScoreDoesNotAffectOrdering(t *testing.T) {
 	b := mkPost(t, s, "b")
 	// a gets 4 upvotes (hidden), b gets 4 downvotes (hidden)
 	for i := 0; i < 4; i++ {
-		s.Vote(a, key(fmt.Sprint("x", i)), 1)
-		s.Vote(b, key(fmt.Sprint("y", i)), -1)
+		s.Vote(a, key(fmt.Sprint("x", i)), 1, true)
+		s.Vote(b, key(fmt.Sprint("y", i)), -1, true)
 	}
 	f, _ := s.ListPosts(ListQuery{Country: "CZ", Sort: SortRelevant})
 	list := f.Posts
@@ -149,8 +149,8 @@ func TestSorting(t *testing.T) {
 	}
 	// post 0: +6, post 1: -6, post 2: 0 votes
 	for i := 0; i < 6; i++ {
-		s.Vote(ids[0], key(fmt.Sprint("a", i)), 1)
-		s.Vote(ids[1], key(fmt.Sprint("b", i)), -1)
+		s.Vote(ids[0], key(fmt.Sprint("a", i)), 1, true)
+		s.Vote(ids[1], key(fmt.Sprint("b", i)), -1, true)
 	}
 	list := func(q ListQuery) Feed {
 		q.Country = "CZ"
@@ -269,7 +269,7 @@ func TestTagsAndTrending(t *testing.T) {
 		t.Fatal("normalize")
 	}
 	tr, err := s.Trending("CZ")
-	if err != nil || len(tr) < 3 {
+	if err != nil || len(tr) != 2 { // #SPD and #Škoda have one author: below TrendMinAuthors
 		t.Fatalf("trending %v %v", tr, err)
 	}
 	if tr[0].Key != "ano" || tr[0].Posts != 2 || tr[1].Key != "ods" || tr[0].Label != "ANO" {
@@ -278,6 +278,17 @@ func TestTagsAndTrending(t *testing.T) {
 	f, _ := s.ListPosts(ListQuery{Country: "CZ", Tag: "ods"})
 	if len(f.Posts) != 2 {
 		t.Fatal("tag feed")
+	}
+	// one author posting a tag many times counts once (review M3)
+	for i := 0; i < 10; i++ {
+		s.CreatePost(NewPost{Country: "CZ", Body: fmt.Sprint("#spam ", i), AuthorKey: key("a"), Nonce: key("n"),
+			TrendKeys: map[string][]byte{"spam": key("same-author-today")}})
+	}
+	c.t = c.t.Add(TrendTTL)
+	for _, x := range func() []TrendTag { tr, _ := s.Trending("CZ"); return tr }() {
+		if x.Key == "spam" {
+			t.Fatal("single author made a tag trend")
+		}
 	}
 	// trending is cached, then ages out of the window
 	c.t = c.t.Add(TrendWindow + TrendTTL + time.Minute)
@@ -314,7 +325,7 @@ func TestAdaptiveThreshold(t *testing.T) {
 	for d := 0; d < 10; d++ {
 		id := mkPost(t, s, fmt.Sprint("day ", d))
 		for i := 0; i < 100; i++ {
-			s.Vote(id, key(fmt.Sprint(d, "-", i)), 1)
+			s.Vote(id, key(fmt.Sprint(d, "-", i)), 1, true)
 		}
 		c.t = c.t.Add(24 * time.Hour)
 	}
@@ -343,7 +354,7 @@ func TestThresholdDropRevealsEqually(t *testing.T) {
 	s.w.Exec(`INSERT INTO thresholds (day, value, mean7, mean30, age_days, computed_at) VALUES (?, 10, 0, 0, 0, 0)`, c.t.UTC().Format("2006-01-02"))
 	id := mkPost(t, s, "x")
 	for i := 0; i < 7; i++ {
-		s.Vote(id, key(fmt.Sprint(i)), 1)
+		s.Vote(id, key(fmt.Sprint(i)), 1, true)
 	}
 	if p, _ := s.GetPost(id); p.ScorePublic {
 		t.Fatal("revealed below threshold 10")
@@ -384,7 +395,7 @@ func TestCommentsAndDelete(t *testing.T) {
 	if _, err := s.AddComment(NewComment{PostID: id, Body: "k2", AuthorKey: key("a"), Nonce: key("n")}); !errors.Is(err, ErrState) {
 		t.Fatal("comment on deleted post")
 	}
-	if _, err := s.Vote(id, key("z"), 1); !errors.Is(err, ErrState) {
+	if _, err := s.Vote(id, key("z"), 1, true); !errors.Is(err, ErrState) {
 		t.Fatal("vote on deleted post")
 	}
 }
@@ -415,5 +426,31 @@ func TestBackup(t *testing.T) {
 	defer b.Close()
 	if f, _ := b.ListPosts(ListQuery{Country: "CZ"}); len(f.Posts) != 1 {
 		t.Fatal("backup content")
+	}
+}
+
+// Regression (review M1): votes from fresh identities count in the score but
+// cannot force the hidden score public.
+func TestFreshIdentitiesCannotForceReveal(t *testing.T) {
+	s, _ := newStore(t)
+	id := mkPost(t, s, "x")
+	s.Vote(id, key("organic1"), -1, true)
+	s.Vote(id, key("organic2"), -1, true)
+	for i := 0; i < 10; i++ {
+		if r, _ := s.Vote(id, key(fmt.Sprint("fresh", i)), 1, false); r.Public {
+			t.Fatal("fresh identities revealed the score")
+		}
+	}
+	p, _ := s.GetPost(id)
+	if p.ScorePublic || p.up != 10 {
+		t.Fatal("fresh votes must still count in the score")
+	}
+	// a fresh identity that later matures and re-votes counts from then on
+	for i := 0; i < 3; i++ {
+		s.Vote(id, key(fmt.Sprint("fresh", i)), 0, false)
+		s.Vote(id, key(fmt.Sprint("fresh", i)), 1, true)
+	}
+	if p, _ := s.GetPost(id); !p.ScorePublic {
+		t.Fatal("5 mature votes should reveal")
 	}
 }

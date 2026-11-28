@@ -260,17 +260,22 @@ func seedTest() error {
 		return err
 	}
 	defer st.Close()
-	// Neutral placeholder texts. Hashtags only demonstrate the trending bar;
-	// none of this is a real statement by anyone.
+	// Neutral example texts, stored with is_test=1 and shown with a TEST
+	// badge. They demonstrate the UI (hashtags, links, escaping, wrapping);
+	// none of them is a statement by a real person.
 	samples := []struct{ nick, body, url string }{
-		{"", "[TEST] Ukázkový příspěvek bez přezdívky. #ANO", ""},
-		{"tester", "[TEST] Ukázkový příspěvek s odkazem na zdrojový kód. #ODS", "https://github.com/hlas-cz/hlas"},
-		{"", "[TEST] Další ukázka do tématu #ANO a #SPD.", ""},
-		{"tester", "[TEST] Dlouhý ukázkový text pro kontrolu zalamování řádků: " + strings.Repeat("slovo ", 60) + "#STAN", ""},
-		{"", "[TEST] HTML se nesmí vykonat: <script>alert(1)</script> <b>tučně?</b> #ODS", ""},
-		{"", "[TEST] Více řádků\na odkaz v textu https://example.org/stranka. #Piráti", ""},
-		{"", "[TEST] Ukázka tématu #sport", ""},
-		{"tester", "[TEST] Ukázka tématu #ANO a #ekonomika", ""},
+		{"", "Kdyby každé město zveřejnilo rozpočet v jedné přehledné tabulce, ušetřilo by to spoustu dohadů. #transparentnost", ""},
+		{"Jana", "Ranní vlak z Brna zase plný. Jezdí někdo pravidelně a má tip, kterým spojem jet? #doprava", ""},
+		{"", "Jaký máte názor na čtyřdenní pracovní týden? Zajímají mě zkušenosti, ne ideologie. #ekonomika", ""},
+		{"Petr", "Programy #ANO, #ODS i #SPD k bydlení doporučuji číst v originále, ne ve shrnutích.", ""},
+		{"", "Dnešní zápas byl napínavý do poslední minuty. #sport", ""},
+		{"tester", "Zdrojový kód je veřejný, algoritmus si může zkontrolovat kdokoli.", "https://github.com/hlas-cz/hlas"},
+		{"", "Má smysl zavést povinné volby? Argumenty pro i proti prosím. #politika", ""},
+		{"Eva", "Víkendový tip: knihovny často nabízejí e-knihy zdarma. #kultura", ""},
+		{"", "Tohle se nevykoná: <script>alert(1)</script> <b>tučně?</b> #bezpecnost", ""},
+		{"", "Kdo sleduje #ODS a #ANO debatu o rozpočtu? Zajímají mě čísla, ne hesla.", ""},
+		{"Tomáš", "Trendy nahoře se řadí jen podle počtu příspěvků. #SPD #Piráti #STAN", ""},
+		{"", "Dlouhý text pro kontrolu zalamování: " + strings.Repeat("slovo ", 40) + "#test", ""},
 	}
 	for i, s := range samples {
 		nonce := []byte(fmt.Sprint("test-nonce-", i))
@@ -283,7 +288,7 @@ func seedTest() error {
 			return err
 		}
 	}
-	fmt.Println("Vloženo", len(samples), "testovacích příspěvků (označených jako TESTOVACÍ DATA). Odstranění: hlas purge-test")
+	fmt.Println("Vloženo", len(samples), "testovacích příspěvků (is_test=1, štítek TEST). Odstranění: hlas purge-test")
 	return nil
 }
 

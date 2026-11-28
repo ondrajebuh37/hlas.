@@ -93,6 +93,12 @@ func NextThreshold(prev int, a Activity) int {
 	return clamp(clamp(target, prev-step, prev+step), ThresholdMin, ThresholdMax)
 }
 
+// RevealMinAge: only votes from browser identities at least this old count
+// towards revealing a hidden score. EXPERIMENTAL value. It does not stop a
+// patient attacker, it makes forcing a reveal require identities minted in
+// advance, which per-network limits keep scarce.
+const RevealMinAge = 3600 // seconds
+
 // Revealed reports whether a post with the given number of valid votes
 // reaches the threshold. Callers must also keep already revealed posts
 // revealed (monotonic visibility); this function only answers "now?".

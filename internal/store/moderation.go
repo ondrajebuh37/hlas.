@@ -9,13 +9,13 @@ import (
 )
 
 type NewReport struct {
-	TargetType  string // post | comment
-	TargetID    int64
-	Category    string
-	Note        string
-	ReporterKey []byte
-	ReporterAge int64 // seconds
-	Contact     string
+	TargetType   string // post | comment
+	TargetID     int64
+	Category     string
+	Note         string
+	ReporterKey  []byte
+	ReporterTier int // mod.AgeTier of the reporting identity
+	Contact      string
 }
 
 type ReportOutcome struct {
@@ -80,8 +80,8 @@ func (s *Store) Report(r NewReport) (ReportOutcome, error) {
 	}
 
 	// sqlite-specific: INSERT OR IGNORE implements per-browser dedupe.
-	res, err := tx.Exec(`INSERT OR IGNORE INTO reports (case_id, category, note, reporter_key, reporter_age, contact, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		out.CaseID, cat.ID, r.Note, r.ReporterKey, r.ReporterAge, r.Contact, now)
+	res, err := tx.Exec(`INSERT OR IGNORE INTO reports (case_id, category, note, reporter_key, reporter_tier, contact, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		out.CaseID, cat.ID, r.Note, r.ReporterKey, r.ReporterTier, r.Contact, now)
 	if err != nil {
 		return out, err
 	}
@@ -100,33 +100,43 @@ func (s *Store) Report(r NewReport) (ReportOutcome, error) {
 // recalcCase recomputes the case's aggregate fields from its reports. It
 // returns the case's severity.
 func (s *Store) recalcCase(tx *sql.Tx, caseID int64) (int, error) {
-	rows, err := tx.Query(`SELECT category, reporter_age, created_at FROM reports WHERE case_id = ?`, caseID)
+	rows, err := tx.Query(`SELECT category, reporter_tier, created_at FROM reports WHERE case_id = ? ORDER BY created_at`, caseID)
 	if err != nil {
 		return 0, err
 	}
 	var (
-		sev    int
-		top    string
 		weight float64
 		count  int
 		times  []int64
+		catW   = map[string]float64{} // reporter weight per reported category
 	)
 	for rows.Next() {
 		var c string
-		var age, at int64
-		if err := rows.Scan(&c, &age, &at); err != nil {
+		var tier int
+		var at int64
+		if err := rows.Scan(&c, &tier, &at); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		cat, _ := mod.CategoryByID(c)
-		if cat.Severity > sev {
-			sev, top = cat.Severity, cat.ID
-		}
-		weight += mod.ReporterWeight(age)
+		w := mod.ReporterWeight(tier)
+		catW[c] += w
+		weight += w
 		count++
 		times = append(times, at)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	// Reporters choose the category, so its severity counts in full only
+	// once credible weight backs it (see mod.EffectiveSeverity).
+	sev, top := 0, ""
+	for c, w := range catW {
+		cat, _ := mod.CategoryByID(c)
+		if e := mod.EffectiveSeverity(cat.Severity, w); e > sev || (e == sev && c < top) {
+			sev, top = e, c
+		}
+	}
 	coord := burst(times)
 	var priorKeep, aiRaise int
 	var aiPrio sql.NullString
@@ -144,16 +154,8 @@ func (s *Store) recalcCase(tx *sql.Tx, caseID int64) (int, error) {
 }
 
 // burst reports whether BurstCount reports fall within any BurstWindow.
+// times must be sorted ascending (the query orders them). O(n).
 func burst(times []int64) bool {
-	if len(times) < mod.BurstCount {
-		return false
-	}
-	// times arrive roughly ordered; sort defensively with insertion sort (small n per case).
-	for i := 1; i < len(times); i++ {
-		for j := i; j > 0 && times[j] < times[j-1]; j-- {
-			times[j], times[j-1] = times[j-1], times[j]
-		}
-	}
 	for i := 0; i+mod.BurstCount-1 < len(times); i++ {
 		if times[i+mod.BurstCount-1]-times[i] <= mod.BurstWindow {
 			return true
@@ -257,13 +259,13 @@ func (s *Store) Queue(status string, limit int) ([]*Case, error) {
 type CaseReport struct {
 	Category  string
 	Note      string
-	Age       int64
+	Tier      int
 	Contact   string
 	CreatedAt time.Time
 }
 
 func (s *Store) CaseReports(caseID int64) ([]CaseReport, error) {
-	rows, err := s.r.Query(`SELECT category, note, reporter_age, contact, created_at FROM reports WHERE case_id = ? ORDER BY created_at LIMIT 200`, caseID)
+	rows, err := s.r.Query(`SELECT category, note, reporter_tier, contact, created_at FROM reports WHERE case_id = ? ORDER BY created_at LIMIT 200`, caseID)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +274,7 @@ func (s *Store) CaseReports(caseID int64) ([]CaseReport, error) {
 	for rows.Next() {
 		var r CaseReport
 		var at int64
-		if err := rows.Scan(&r.Category, &r.Note, &r.Age, &r.Contact, &at); err != nil {
+		if err := rows.Scan(&r.Category, &r.Note, &r.Tier, &r.Contact, &at); err != nil {
 			return nil, err
 		}
 		r.CreatedAt = time.Unix(at, 0)
@@ -475,7 +477,7 @@ func (s *Store) DecideAppeal(caseID, moderatorID int64, outcome, reason string) 
 
 // RemoveAfterAppeal removes content when an appeal against "keep" succeeds.
 func (s *Store) RemoveAfterAppeal(caseID, moderatorID int64, rule, reason string) error {
-	if _, ok := mod.RuleByID(rule); !ok {
+	if _, ok := mod.RuleByID(rule); !ok || len(reason) < 5 {
 		return ErrState
 	}
 	tx, err := s.w.Begin()
@@ -485,8 +487,12 @@ func (s *Store) RemoveAfterAppeal(caseID, moderatorID int64, rule, reason string
 	defer tx.Rollback()
 	var tt string
 	var tid int64
-	if err := tx.QueryRow(`SELECT target_type, target_id FROM cases WHERE id = ? AND status='closed' AND decision='keep' AND appeal_decision='reversed'`, caseID).Scan(&tt, &tid); err != nil {
+	var decidedBy int64
+	if err := tx.QueryRow(`SELECT target_type, target_id, decided_by FROM cases WHERE id = ? AND status='closed' AND decision='keep' AND appeal_decision='reversed'`, caseID).Scan(&tt, &tid, &decidedBy); err != nil {
 		return ErrState
+	}
+	if decidedBy == moderatorID { // separation of duties, as in DecideAppeal
+		return ErrForbidden
 	}
 	if err := setTargetStatus(tx, tt, tid, "removed", rule, reason); err != nil {
 		return err
@@ -512,9 +518,9 @@ func (s *Store) LatestDecidedCase(targetType string, id int64) (*Case, error) {
 // ReporterKeyInCase reports whether a reporter key belongs to the case. Used
 // to let reporters appeal a "keep" decision.
 func (s *Store) ReporterKeyInCase(caseID int64, key []byte) (bool, error) {
-	var n int
-	err := s.r.QueryRow(`SELECT count(*) FROM reports WHERE case_id = ? AND reporter_key = ?`, caseID, key).Scan(&n)
-	return n > 0, err
+	var ok bool
+	err := s.r.QueryRow(`SELECT EXISTS (SELECT 1 FROM reports WHERE case_id = ? AND reporter_key = ?)`, caseID, key).Scan(&ok)
+	return ok, err
 }
 
 // Stats for the public transparency page. Aggregates only.
@@ -527,7 +533,25 @@ type Stats struct {
 	RemovedByRule            map[string]int
 }
 
+// StatsTTL: the transparency page scans whole tables, so it is computed at
+// most once per minute.
+const StatsTTL = time.Minute
+
 func (s *Store) Stats() (Stats, error) {
+	now := s.Now()
+	s.statsMu.Lock()
+	defer s.statsMu.Unlock()
+	if !s.statsAt.IsZero() && now.Sub(s.statsAt) < StatsTTL && !now.Before(s.statsAt) {
+		return s.stats, nil
+	}
+	st, err := s.computeStats()
+	if err == nil {
+		s.stats, s.statsAt = st, now
+	}
+	return st, err
+}
+
+func (s *Store) computeStats() (Stats, error) {
 	st := Stats{ByCategory: map[string]int{}, RemovedByRule: map[string]int{}}
 	err := s.r.QueryRow(`SELECT
 		(SELECT count(*) FROM posts WHERE is_test=0),
@@ -549,7 +573,10 @@ func (s *Store) Stats() (Stats, error) {
 	for rows.Next() {
 		var c string
 		var n int
-		rows.Scan(&c, &n)
+		if err := rows.Scan(&c, &n); err != nil {
+			rows.Close()
+			return st, err
+		}
 		st.ByCategory[c] = n
 	}
 	rows.Close()
@@ -561,7 +588,9 @@ func (s *Store) Stats() (Stats, error) {
 	for rows.Next() {
 		var c string
 		var n int
-		rows.Scan(&c, &n)
+		if err := rows.Scan(&c, &n); err != nil {
+			return st, err
+		}
 		st.RemovedByRule[c] = n
 	}
 	return st, rows.Err()

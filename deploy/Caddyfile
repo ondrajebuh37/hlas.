@@ -1,5 +1,9 @@
 # Caddy obtains and renews HTTPS certificates automatically (Let's Encrypt).
 # Replace hlas.example.cz with your domain.
+# Post-quantum TLS: Caddy ≥ 2.10 (built with Go ≥ 1.24) offers the hybrid
+# key exchange X25519MLKEM768 by default; nothing to configure. Verify with
+# Chrome DevTools → Security ("X25519MLKEM768") or OpenSSL ≥ 3.5:
+#   openssl s_client -connect hlas.example.cz:443 -groups X25519MLKEM768
 hlas.example.cz {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8080

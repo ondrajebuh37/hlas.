@@ -79,24 +79,41 @@ func (m *Mailer) Notify(caseID int64, category string) error {
 	if m.send != nil {
 		return m.send(addr, a, m.from(), []string{m.To}, msg)
 	}
-	if m.Port == "465" {
-		return sendImplicitTLS(addr, m.Host, a, m.from(), m.To, msg)
-	}
-	// smtp.SendMail upgrades with STARTTLS when offered, and PlainAuth
-	// refuses to send credentials over an unencrypted connection.
-	return smtp.SendMail(addr, a, m.from(), []string{m.To}, msg)
+	return send(addr, m.Host, m.Port == "465", a, m.from(), m.To, msg)
 }
 
-func sendImplicitTLS(addr, host string, a smtp.Auth, from, to string, msg []byte) error {
-	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 15 * time.Second}, "tcp", addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+// smtpTimeout bounds the whole SMTP exchange; smtp.SendMail has none and a
+// stuck server would otherwise pin a goroutine per notification forever.
+const smtpTimeout = 30 * time.Second
+
+// send delivers one message: implicit TLS on port 465, otherwise STARTTLS
+// when offered. smtp.PlainAuth refuses to send credentials without TLS.
+func send(addr, host string, implicitTLS bool, a smtp.Auth, from, to string, msg []byte) error {
+	d := &net.Dialer{Timeout: 15 * time.Second}
+	var conn net.Conn
+	var err error
+	if implicitTLS {
+		conn, err = tls.DialWithDialer(d, "tcp", addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+	} else {
+		conn, err = d.Dial("tcp", addr)
+	}
 	if err != nil {
 		return err
 	}
+	conn.SetDeadline(time.Now().Add(smtpTimeout))
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
+		conn.Close()
 		return err
 	}
 	defer c.Close()
+	if !implicitTLS {
+		if ok, _ := c.Extension("STARTTLS"); ok {
+			if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+				return err
+			}
+		}
+	}
 	if a != nil {
 		if err := c.Auth(a); err != nil {
 			return err

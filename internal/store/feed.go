@@ -2,11 +2,13 @@ package store
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/hlas-cz/hlas/internal/rank"
 )
@@ -46,7 +48,7 @@ type Feed struct {
 	Next  string
 }
 
-// MaxPage bounds offset pagination of "best of" lists (the only offset-based feeds).
+// MaxPage bounds offset pagination ("best of" lists and search).
 const MaxPage = 50
 
 // FeedCacheTTL: feeds are identical for every reader, so a page is computed
@@ -71,6 +73,10 @@ type feedCache struct {
 const feedCacheMax = 20000
 
 func (s *Store) invalidateFeeds() { s.feeds.gen.Add(1) }
+
+// FeedGen changes whenever a feed's content changes structurally (new,
+// deleted or moderated post). Callers caching rendered pages compare it.
+func (s *Store) FeedGen() uint64 { return s.feeds.gen.Load() }
 
 // ListPosts returns one page of a feed: O(1) on a cache hit, otherwise one
 // index seek plus PerPage rows.
@@ -131,6 +137,15 @@ func (s *Store) listPosts(q ListQuery, now time.Time) (Feed, error) {
 			args = append(args, h, id)
 		}
 		order = `p.hot DESC, p.id DESC`
+	case q.Tag != "":
+		// Tag feed by time: walk post_tags_feed (country, tag, created_at,
+		// post_id) directly; t.created_at equals p.created_at by construction.
+		// Ordering by p.* here would make the planner scan the whole country.
+		if c, id, ok := parseCursor(q.Cursor, 'c'); ok {
+			where = append(where, `(t.created_at, t.post_id) < (?, ?)`)
+			args = append(args, int64(c), id)
+		}
+		order = `t.created_at DESC, t.post_id DESC`
 	default:
 		if c, id, ok := parseCursor(q.Cursor, 'c'); ok {
 			where = append(where, `(p.created_at, p.id) < (?, ?)`)
@@ -172,7 +187,7 @@ func parseCursor(c string, kind byte) (float64, int64, bool) {
 	}
 	v, err1 := strconv.ParseFloat(a, 64)
 	id, err2 := strconv.ParseInt(b, 10, 64)
-	if err1 != nil || err2 != nil || id <= 0 || v != v { // v != v rejects NaN
+	if err1 != nil || err2 != nil || id <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, 0, false
 	}
 	return v, id, true
@@ -210,7 +225,12 @@ func prefixed(prefix, cols string) string {
 // Search uses FTS5 (sqlite-specific). Results are ordered by recency, not
 // by score, so search cannot be used to probe hidden scores.
 func (s *Store) Search(country, query string, page, perPage int) ([]*Post, bool, error) {
-	terms := strings.Fields(query)
+	terms := strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, query))
 	if len(terms) == 0 || page < 0 || page > MaxPage {
 		return nil, false, nil
 	}
@@ -233,13 +253,15 @@ func (s *Store) Search(country, query string, page, perPage int) ([]*Post, bool,
 		perPage, b.String(), country, perPage+1, page*perPage)
 }
 
-// Trending: the most used hashtags in a country, by number of visible posts
-// in the last TrendWindow. Pure popularity, no editorial input, no
-// personalisation. Recomputed at most once per TrendTTL per country.
+// Trending: the most used hashtags in a country over TrendWindow, counted as
+// distinct authors per day (one browser adds at most 1 per tag per day).
+// Pure popularity, no editorial input, no personalisation. Recomputed at
+// most once per TrendTTL per country, or sooner after moderation.
 const (
-	TrendWindow = 7 * 24 * time.Hour
-	TrendTTL    = time.Minute
-	TrendLimit  = 12
+	TrendWindow     = 7 * 24 * time.Hour
+	TrendTTL        = time.Minute
+	TrendLimit      = 12
+	TrendMinAuthors = 2 // a tag needs this many author-days to appear
 )
 
 type TrendTag struct {
@@ -249,20 +271,25 @@ type TrendTag struct {
 
 type trendEntry struct {
 	at   time.Time
+	gen  uint64
 	tags []TrendTag
 }
 
 func (s *Store) Trending(country string) ([]TrendTag, error) {
 	now := s.Now()
+	gen := s.feeds.gen.Load()
 	s.trendMu.Lock()
-	defer s.trendMu.Unlock()
-	if e, ok := s.trend[country]; ok && now.Sub(e.at) < TrendTTL && !now.Before(e.at) {
+	e, ok := s.trend[country]
+	s.trendMu.Unlock()
+	if ok && e.gen == gen && now.Sub(e.at) < TrendTTL && !now.Before(e.at) {
 		return e.tags, nil
 	}
-	rows, err := s.r.Query(`SELECT t.tag, g.label, count(*) AS n
+	// The query runs without the lock so feeds of other countries never wait
+	// on it; two concurrent refreshes merely compute the same result.
+	rows, err := s.r.Query(`SELECT t.tag, g.label, count(DISTINCT t.trend_key) AS n
 		FROM post_tags t JOIN posts p ON p.id = t.post_id JOIN tags g ON g.tag = t.tag
 		WHERE t.country = ? AND t.created_at > ? AND p.status = 'visible'
-		GROUP BY t.tag ORDER BY n DESC, t.tag LIMIT ?`, country, now.Add(-TrendWindow).Unix(), TrendLimit)
+		GROUP BY t.tag HAVING n >= ? ORDER BY n DESC, t.tag LIMIT ?`, country, now.Add(-TrendWindow).Unix(), TrendMinAuthors, TrendLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -275,8 +302,13 @@ func (s *Store) Trending(country string) ([]TrendTag, error) {
 		}
 		out = append(out, t)
 	}
-	s.trend[country] = trendEntry{at: now, tags: out}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	s.trendMu.Lock()
+	s.trend[country] = trendEntry{at: now, gen: gen, tags: out}
+	s.trendMu.Unlock()
+	return out, nil
 }
 
 // TagLabel returns the display spelling of a tag key.

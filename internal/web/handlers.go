@@ -79,6 +79,19 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	tag := store.NormalizeTag(q.Get("tag"))
 	page := pageParam(r)
 	cursor := q.Get("po")
+	// Readers without a cookie get a shared pre-rendered first page. Only
+	// canonical first-page URLs (validated sort and tag, nothing else) are
+	// cached, so junk parameters cannot multiply cache entries.
+	canonical := feedURL(sort, tag, "", 0)
+	anon := s.readToken(r) == nil && cursor == "" && page == 1 && r.URL.RequestURI() == canonical
+	key := c.Code + "|" + canonical
+	now, gen := s.now(), s.st.FeedGen()
+	if anon {
+		if p, ok := s.pages.get(key, now, gen); ok {
+			p.write(w, r)
+			return
+		}
+	}
 	f, err := s.st.ListPosts(store.ListQuery{Country: c.Code, Tag: tag, Sort: sort, Cursor: cursor, Page: page - 1, PerPage: perPage})
 	if err != nil {
 		s.fail(w, r, err)
@@ -104,7 +117,19 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	if tag != "" {
 		title = "#" + d.TagLabel + " – " + c.Brand + "."
 	}
-	s.render(w, r, 200, "feed", Page{Title: title, Desc: tr(c.Lang, "slogan"), Home: d.First && tag == "", Country: c, Source: src, Data: d})
+	pg := Page{Title: title, Desc: tr(c.Lang, "slogan"), Home: d.First && tag == "", Country: c, Source: src, Data: d}
+	if !anon {
+		s.render(w, r, 200, "feed", pg)
+		return
+	}
+	raw, err := s.renderHTML(r, "feed", &pg)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p := newCachedPage(raw, now, gen, false)
+	s.pages.put(key, p)
+	p.write(w, r)
 }
 
 // views converts posts and attaches the reader's own votes (one query).
@@ -166,7 +191,9 @@ func cleanText(s string) string {
 		if r == '\n' || r == '\t' {
 			return r
 		}
-		if unicode.IsControl(r) || r == '\u200b' || r == '\u202e' || r == '\u202d' || r == '\ufeff' {
+		// Bidi controls (U+202A–E, U+2066–9, LRM/RLM) can visually reorder
+		// text, e.g. disguise a link; zero-width ones hide content.
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u200b' || r == '\ufeff' {
 			return -1
 		}
 		return r
@@ -233,8 +260,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "Odesláno příliš rychle. Zkontrolujte text a odešlete znovu.")
 		return
 	}
-	ip := clientKey(r, s.cfg.TrustProxy)
-	if !s.limits.allow("post", ip) {
+	if !s.allowIP(r, "post") {
 		fail(http.StatusTooManyRequests, "Z vaší sítě přišlo příliš mnoho příspěvků. Zkuste to za několik minut.")
 		return
 	}
@@ -269,8 +295,14 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	}
 	nonce := newNonce()
 	c, _ := s.country(r)
+	day := s.now().UTC().Format("2006-01-02")
+	trendKeys := map[string][]byte{}
+	for _, tg := range store.ExtractTags(text) {
+		trendKeys[tg.Key] = s.key("trend", t, tg.Key+"|"+day)
+	}
 	id, err := s.st.CreatePost(store.NewPost{
-		Country: c.Code, Nickname: nick, Tripcode: s.tripcode(t, nick), Body: text, URL: link,
+		TrendKeys: trendKeys,
+		Country:   c.Code, Nickname: nick, Tripcode: s.tripcode(t, nick), Body: text, URL: link,
 		AuthorKey: s.authorKey(t, nonce), Nonce: nonce,
 	})
 	if errors.Is(err, store.ErrDuplicate) {
@@ -387,7 +419,7 @@ func (s *Server) handleVote(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusBadRequest, "Neplatný hlas.")
 		return
 	}
-	if !s.limits.allow("vote", clientKey(r, s.cfg.TrustProxy)) {
+	if !s.allowIP(r, "vote") {
 		s.errorPage(w, r, http.StatusTooManyRequests, "Příliš mnoho hlasů z vaší sítě. Zkuste to za chvíli.")
 		return
 	}
@@ -396,17 +428,8 @@ func (s *Server) handleVote(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, http.StatusTooManyRequests, "Hlasujete příliš rychle. Zkuste to za chvíli.")
 		return
 	}
-	vk := s.voterKey(t, id)
 	// Pressing the same button again removes the vote.
-	cur, err := s.st.MyVotes(map[int64][]byte{id: vk})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if cur[id] == v {
-		v = 0
-	}
-	res, err := s.st.Vote(id, vk, v)
+	res, err := s.st.ToggleVote(id, s.voterKey(t, id), v, t.age(s.now()) >= rank.RevealMinAge)
 	if errors.Is(err, store.ErrNotFound) {
 		s.handleNotFound(w, r)
 		return
@@ -459,7 +482,7 @@ func (s *Server) handleComment(w http.ResponseWriter, r *http.Request) {
 		s.showPost(w, r, id, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !s.limits.allow("comment", clientKey(r, s.cfg.TrustProxy)) {
+	if !s.allowIP(r, "comment") {
 		s.showPost(w, r, id, http.StatusTooManyRequests, "Příliš mnoho komentářů z vaší sítě. Zkuste to za chvíli.")
 		return
 	}
@@ -610,7 +633,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "Potvrďte prosím, že hlášení podáváte v dobré víře.")
 		return
 	}
-	if !s.limits.allow("report", clientKey(r, s.cfg.TrustProxy)) {
+	if !s.allowIP(r, "report") {
 		fail(http.StatusTooManyRequests, "Příliš mnoho hlášení z vaší sítě. Zkuste to později.")
 		return
 	}
@@ -622,7 +645,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	target := fmt.Sprintf("%s:%d", d.Type, d.ID)
 	out, err := s.st.Report(store.NewReport{
 		TargetType: d.Type, TargetID: d.ID, Category: d.Category, Note: note,
-		ReporterKey: s.reporterKey(t, target), ReporterAge: t.age(s.now()), Contact: contact,
+		ReporterKey: s.reporterKey(t, target), ReporterTier: mod.AgeTier(t.age(s.now())), Contact: contact,
 	})
 	if err != nil {
 		s.fail(w, r, err)
@@ -700,7 +723,7 @@ func (s *Server) handleAppeal(w http.ResponseWriter, r *http.Request) {
 		s.showCase(w, r, http.StatusForbidden, "Formulář vypršel. Zkuste to prosím znovu.", false)
 		return
 	}
-	if !s.limits.allow("appeal", clientKey(r, s.cfg.TrustProxy)) {
+	if !s.allowIP(r, "appeal") {
 		s.showCase(w, r, http.StatusTooManyRequests, "Příliš mnoho žádostí. Zkuste to později.", false)
 		return
 	}
@@ -729,7 +752,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	page := pageParam(r)
 	d := feedData{Query: q, Back: r.URL.RequestURI()}
 	if q != "" {
-		if !s.limits.allow("search", clientKey(r, s.cfg.TrustProxy)) {
+		if !s.allowIP(r, "search") {
 			s.errorPage(w, r, http.StatusTooManyRequests, "Příliš mnoho vyhledávání. Zkuste to za chvíli.")
 			return
 		}

@@ -100,21 +100,33 @@ func hotp(key []byte, counter uint64) string {
 	return fmt.Sprintf("%06d", code)
 }
 
-// CheckTOTP accepts the current code and one step either side (clock skew).
-func CheckTOTP(secret, code string, now time.Time) bool {
+// MatchTOTP accepts the current code and one step either side (clock
+// skew) and returns the matched time step. Callers must reject a step that
+// was already used (single-use codes, RFC 6238 §5.2).
+func MatchTOTP(secret, code string, now time.Time) (int64, bool) {
 	code = strings.TrimSpace(code)
 	if len(code) != 6 {
-		return false
+		return 0, false
 	}
+	var step int64
 	ok := 0
-	for _, d := range []time.Duration{-30 * time.Second, 0, 30 * time.Second} {
-		c, err := TOTP(secret, now.Add(d))
+	for _, d := range []int64{-1, 0, 1} {
+		st := now.Unix()/30 + d
+		c, err := TOTP(secret, time.Unix(st*30, 0))
 		if err != nil {
-			return false
+			return 0, false
 		}
-		ok |= subtle.ConstantTimeCompare([]byte(c), []byte(code))
+		if subtle.ConstantTimeCompare([]byte(c), []byte(code)) == 1 {
+			ok, step = 1, st
+		}
 	}
-	return ok == 1
+	return step, ok == 1
+}
+
+// CheckTOTP reports whether code is valid now (without replay tracking).
+func CheckTOTP(secret, code string, now time.Time) bool {
+	_, ok := MatchTOTP(secret, code, now)
+	return ok
 }
 
 // RandomToken returns a URL-safe random token with n bytes of entropy.

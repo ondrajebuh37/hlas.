@@ -36,17 +36,16 @@ type Page struct {
 	Threshold int
 	Data      any
 
-	now func() time.Time
 	srv *Server
 }
 
 // Translation helpers available in templates as {{$.T "key"}} etc.
-func (p Page) T(key string) string               { return tr(p.Country.Lang, key) }
-func (p Page) Tf(key string, a ...any) string    { return trf(p.Country.Lang, key, a...) }
-func (p Page) Plural(n int, base string) string  { return plural(p.Country.Lang, n, base) }
-func (p Page) Ago(t time.Time) string            { return p.srv.agoIn(p.Country.Lang, t) }
-func (p Page) Lang() string                      { return p.Country.Lang }
-func (p Page) Brand() string                     { return p.Country.Brand }
+func (p Page) T(key string) string              { return tr(p.Country.Lang, key) }
+func (p Page) Tf(key string, a ...any) string   { return trf(p.Country.Lang, key, a...) }
+func (p Page) Plural(n int, base string) string { return plural(p.Country.Lang, n, base) }
+func (p Page) Ago(t time.Time) string           { return p.srv.agoIn(p.Country.Lang, t) }
+func (p Page) Lang() string                     { return p.Country.Lang }
+func (p Page) Brand() string                    { return p.Country.Brand }
 
 func (s *Server) loadTemplates() error {
 	funcs := template.FuncMap{
@@ -58,7 +57,6 @@ func (s *Server) loadTemplates() error {
 		"rules":      func() any { return mod.Rules },
 		"catLabel":   catLabel,
 		"ruleTitle":  ruleTitle,
-		"add":        func(a, b int) int { return a + b },
 		"pct":        func(f float64) string { return fmt.Sprintf("%.0f %%", f*100) },
 		"f1":         func(f float64) string { return fmt.Sprintf("%.1f", f) },
 		"dict": func(kv ...any) map[string]any {
@@ -69,9 +67,8 @@ func (s *Server) loadTemplates() error {
 			return m
 		},
 		"list":    func(v ...string) []string { return v },
+		"sub":     func(a, b int) int { return a - b },
 		"feedurl": func(sort, tag string) string { return feedURL(sort, tag, "", 0) },
-		"prev":    func(n int) int { return n - 1 },
-		"next": func(n int) int { return n + 1 },
 	}
 	layout, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html")
 	if err != nil {
@@ -102,6 +99,27 @@ var prague = func() *time.Location {
 }()
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, p Page) {
+	b, err := s.renderHTML(r, name, &p)
+	if err != nil {
+		s.log.Error("render", "tpl", name, "err", err)
+		http.Error(w, "Interní chyba.", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	// Pages contain the reader's own vote state, so they are private.
+	if h.Get("Cache-Control") == "" {
+		h.Set("Cache-Control", "private, no-cache")
+	}
+	if p.NoIndex {
+		h.Set("X-Robots-Tag", "noindex, nofollow")
+	}
+	w.WriteHeader(status)
+	w.Write(b)
+}
+
+// renderHTML fills the common page fields and executes the template.
+func (s *Server) renderHTML(r *http.Request, name string, p *Page) ([]byte, error) {
 	p.Ver = s.assetVer
 	p.Cfg = s.cfg
 	p.srv = s
@@ -118,22 +136,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		p.Canonical = strings.TrimRight(s.cfg.BaseURL, "/") + r.URL.RequestURI()
 	}
 	var buf bytes.Buffer
-	if err := s.tpl[name].t.ExecuteTemplate(&buf, "layout.html", p); err != nil {
-		s.log.Error("render", "tpl", name, "err", err)
-		http.Error(w, "Interní chyba.", http.StatusInternalServerError)
-		return
-	}
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	// Pages contain the reader's own vote state, so they are private.
-	if h.Get("Cache-Control") == "" {
-		h.Set("Cache-Control", "private, no-cache")
-	}
-	if p.NoIndex {
-		h.Set("X-Robots-Tag", "noindex, nofollow")
-	}
-	w.WriteHeader(status)
-	w.Write(buf.Bytes())
+	buf.Grow(48 << 10)
+	err := s.tpl[name].t.ExecuteTemplate(&buf, "layout.html", *p)
+	return buf.Bytes(), err
 }
 
 func (s *Server) errorPage(w http.ResponseWriter, r *http.Request, status int, msg string) {
@@ -185,7 +190,7 @@ func renderBody(text string) template.HTML {
 		}
 		last := 0
 		for _, m := range urlRe.FindAllStringIndex(line, -1) {
-			u := strings.TrimRight(line[m[0]:m[1]], ".,;:!?)")
+			u := trimURL(line[m[0]:m[1]])
 			end := m[0] + len(u)
 			writeTags(&b, line[last:m[0]])
 			if pu, err := url.Parse(u); err == nil && (pu.Scheme == "http" || pu.Scheme == "https") && pu.Host != "" {
@@ -198,6 +203,20 @@ func renderBody(text string) template.HTML {
 		writeTags(&b, line[last:])
 	}
 	return template.HTML(b.String())
+}
+
+// trimURL drops trailing punctuation that belongs to the sentence, keeping a
+// closing parenthesis that balances one inside the URL (…/Foo_(bar)).
+func trimURL(u string) string {
+	for len(u) > 0 {
+		c := u[len(u)-1]
+		if strings.IndexByte(".,;:!?", c) >= 0 || (c == ')' && strings.Count(u, "(") < strings.Count(u, ")")) {
+			u = u[:len(u)-1]
+			continue
+		}
+		return u
+	}
+	return u
 }
 
 // writeTags escapes text and links hashtags, using the same rules as

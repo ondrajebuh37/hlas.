@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/hlas-cz/hlas/internal/mod"
 )
 
 func report(t *testing.T, s *Store, target int64, cat, who string, age int64) ReportOutcome {
 	t.Helper()
-	o, err := s.Report(NewReport{TargetType: "post", TargetID: target, Category: cat, ReporterKey: key(who), ReporterAge: age})
+	o, err := s.Report(NewReport{TargetType: "post", TargetID: target, Category: cat, ReporterKey: key(who), ReporterTier: mod.AgeTier(age)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,9 +50,9 @@ func TestSingleSevereReportTopPriority(t *testing.T) {
 	s, _ := newStore(t)
 	a := mkPost(t, s, "a")
 	b := mkPost(t, s, "b")
-	o := report(t, s, a, "violence", "r", 10)
+	o := report(t, s, a, "violence", "r", 2*86400) // identity older than a day
 	if !o.Severe {
-		t.Fatal("violence should be severe")
+		t.Fatal("violence from a credible reporter should be severe")
 	}
 	for i := 0; i < 50; i++ {
 		report(t, s, b, "spam", fmt.Sprint("s", i), 1e6)
@@ -171,5 +173,57 @@ func TestLockoutAndSessions(t *testing.T) {
 	c.t = c.t.Add(2 * time.Hour)
 	if _, _, err := s.Session(key("tok")); err == nil {
 		t.Fatal("idle session not expired")
+	}
+}
+
+// Regression (review H3): purge must not erase a post removed again recently
+// just because an older case about it is past retention.
+func TestPurgeOnlyAfterLatestDecisionAged(t *testing.T) {
+	s, c := newStore(t)
+	m1, _ := s.CreateModerator("m1", "x", "x", "moderator")
+	m2, _ := s.CreateModerator("m2", "x", "x", "admin")
+	id := mkPost(t, s, "sporný text")
+	o := report(t, s, id, "spam", "r1", 1e6)
+	s.Decide(o.CaseID, m1, "remove", "P1", "Reklama.")
+	s.Appeal(o.CaseID, "Není to reklama, ale recenze.")
+	s.DecideAppeal(o.CaseID, m2, "reversed", "Recenze, ponecháno.")
+	c.t = c.t.Add(200 * 24 * time.Hour)
+	o2 := report(t, s, id, "fraud", "r2", 1e6)
+	s.Decide(o2.CaseID, m1, "remove", "P2", "Podvodný odkaz.")
+	s.Purge()
+	if p, _ := s.GetPost(id); p.Body == "" {
+		t.Fatal("fresh removal purged")
+	}
+	c.t = c.t.Add(RetentionRemovedBody*time.Second + time.Hour)
+	s.Purge()
+	if p, _ := s.GetPost(id); p.Body != "" {
+		t.Fatal("aged removal not purged")
+	}
+}
+
+// Regression (review M4): fresh identities cannot claim a severe category to
+// jump the queue or trigger e-mails, but a single fresh severe report still
+// outranks a pile of spam reports.
+func TestFreshSevereReportIsDiscounted(t *testing.T) {
+	s, _ := newStore(t)
+	a := mkPost(t, s, "a")
+	b := mkPost(t, s, "b")
+	var o ReportOutcome
+	for i := 0; i < 3; i++ {
+		o = report(t, s, a, "violence", fmt.Sprint("fresh", i), 10)
+	}
+	if o.Severe {
+		t.Fatal("three fresh identities triggered a severe case")
+	}
+	c, _ := s.GetCase(o.CaseID)
+	if c.Priority >= 100 {
+		t.Fatalf("fresh reports got full severity: %d", c.Priority)
+	}
+	for i := 0; i < 50; i++ {
+		report(t, s, b, "spam", fmt.Sprint("s", i), 1e6)
+	}
+	q, _ := s.Queue("open", 10)
+	if q[0].TargetID != a {
+		t.Fatal("fresh violence report should still outrank spam")
 	}
 }

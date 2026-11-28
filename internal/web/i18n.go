@@ -21,7 +21,7 @@ var messages = map[string]map[string]string{
 		"compose.linkurl": "Odkaz",
 		"compose.nick":    "Přezdívka",
 		"compose.anon":    "anonym",
-		"compose.hint":    "Bez přezdívky jsi anonymní. #hashtag přidá příspěvek do tématu.",
+		"compose.hint":    "Bez přezdívky jsi anonymní. Přidej #hashtag, ať příspěvek najdou ostatní.",
 		"compose.submit":  "Zveřejnit",
 		"compose.title":   "Nový příspěvek",
 		"honeypot":        "Nevyplňujte",
@@ -93,6 +93,9 @@ var messages = map[string]map[string]string{
 		"ago.min":         "%d min",
 		"ago.h":           "%d h",
 		"ago.y":           "včera",
+		"appeal":          "Požádat o přezkum",
+		"paging":          "Stránkování",
+		"comments.older":  "Starší komentáře (%d) nejsou zobrazeny.",
 	},
 	"en": {
 		"slogan":          "Everyone has a voice.",
@@ -106,7 +109,7 @@ var messages = map[string]map[string]string{
 		"compose.linkurl": "Link",
 		"compose.nick":    "Nickname",
 		"compose.anon":    "anonymous",
-		"compose.hint":    "Without a nickname you are anonymous. A #hashtag adds the post to a topic.",
+		"compose.hint":    "Without a nickname you are anonymous. Add a #hashtag so others can find it.",
 		"compose.submit":  "Post",
 		"compose.title":   "New post",
 		"honeypot":        "Leave empty",
@@ -178,6 +181,9 @@ var messages = map[string]map[string]string{
 		"ago.min":         "%d min",
 		"ago.h":           "%d h",
 		"ago.y":           "yesterday",
+		"appeal":          "Request a review",
+		"paging":          "Pagination",
+		"comments.older":  "%d older comments are not shown.",
 	},
 	"sk": {
 		"slogan":         "Každý má hlas.",
@@ -229,7 +235,9 @@ func tr(lang, key string) string {
 
 func trf(lang, key string, args ...any) string { return fmt.Sprintf(tr(lang, key), args...) }
 
-// plural picks the plural form: cs/sk 1 / 2–4 / 5+, others 1 / many.
+// plural picks the Czech/Slovak plural form (1 / 2–4 / 5+). English uses
+// the same keys with identical few/many strings. Polish (12–14 → many)
+// needs its own rule once it is translated.
 func plural(lang string, n int, base string) string {
 	switch {
 	case n == 1:
@@ -249,7 +257,11 @@ func (s *Server) agoIn(lang string, t time.Time) string {
 		return trf(lang, "ago.min", int(d.Minutes()))
 	case d < 24*time.Hour:
 		return trf(lang, "ago.h", int(d.Hours()))
-	case d < 48*time.Hour:
+	}
+	// "yesterday" means the previous calendar day in Prague, not 24–48 h ago.
+	ty, tm, td := t.In(prague).Date()
+	yy, ym, yd := s.now().In(prague).AddDate(0, 0, -1).Date()
+	if ty == yy && tm == ym && td == yd {
 		return tr(lang, "ago.y")
 	}
 	if lang == "en" {

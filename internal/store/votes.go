@@ -19,8 +19,19 @@ type VoteResult struct {
 
 // Vote sets the voter's vote on a post. value is -1, 1, or 0 (remove).
 // The (post, voter_key) primary key makes duplicate votes from one browser
-// token impossible; changing a vote replaces the previous one.
-func (s *Store) Vote(postID int64, voterKey []byte, value int) (VoteResult, error) {
+// identity impossible; changing a vote replaces the previous one. mature says
+// whether the identity is old enough to count towards revealing the score.
+func (s *Store) Vote(postID int64, voterKey []byte, value int, mature bool) (VoteResult, error) {
+	return s.vote(postID, voterKey, value, mature, false)
+}
+
+// ToggleVote is Vote, except that repeating the current vote removes it. The
+// comparison happens inside the transaction, so a double click cannot race.
+func (s *Store) ToggleVote(postID int64, voterKey []byte, value int, mature bool) (VoteResult, error) {
+	return s.vote(postID, voterKey, value, mature, true)
+}
+
+func (s *Store) vote(postID int64, voterKey []byte, value int, mature, toggle bool) (VoteResult, error) {
 	if value < -1 || value > 1 {
 		return VoteResult{}, ErrState
 	}
@@ -46,44 +57,43 @@ func (s *Store) Vote(postID int64, voterKey []byte, value int) (VoteResult, erro
 	if status != "visible" {
 		return VoteResult{}, ErrState
 	}
-	var prev int
-	err = tx.QueryRow(`SELECT value FROM votes WHERE post_id = ? AND voter_key = ?`, postID, voterKey).Scan(&prev)
+	var prev, prevMature int
+	err = tx.QueryRow(`SELECT value, mature FROM votes WHERE post_id = ? AND voter_key = ?`, postID, voterKey).Scan(&prev, &prevMature)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return VoteResult{}, err
 	}
-	if prev != value {
+	if toggle && prev == value {
+		value = 0
+	}
+	m := b2i(mature)
+	if value == 0 {
+		m = 0
+	}
+	if prev != value || prevMature != m {
 		switch {
 		case value == 0:
 			_, err = tx.Exec(`DELETE FROM votes WHERE post_id = ? AND voter_key = ?`, postID, voterKey)
 		case prev == 0:
-			_, err = tx.Exec(`INSERT INTO votes (post_id, voter_key, value, created_at) VALUES (?, ?, ?, ?)`, postID, voterKey, value, s.now())
+			_, err = tx.Exec(`INSERT INTO votes (post_id, voter_key, value, mature, created_at) VALUES (?, ?, ?, ?, ?)`, postID, voterKey, value, m, s.now())
 		default:
-			_, err = tx.Exec(`UPDATE votes SET value = ?, created_at = ? WHERE post_id = ? AND voter_key = ?`, value, s.now(), postID, voterKey)
+			_, err = tx.Exec(`UPDATE votes SET value = ?, mature = ?, created_at = ? WHERE post_id = ? AND voter_key = ?`, value, m, s.now(), postID, voterKey)
 		}
 		if err != nil {
 			return VoteResult{}, err
 		}
-		dUp, dDown := 0, 0
-		if prev == 1 {
-			dUp--
-		} else if prev == -1 {
-			dDown--
-		}
-		if value == 1 {
-			dUp++
-		} else if value == -1 {
-			dDown++
-		}
-		if _, err := tx.Exec(`UPDATE posts SET up = up + ?, down = down + ?, score = score + ? - ? WHERE id = ?`, dUp, dDown, dUp, dDown, postID); err != nil {
+		dUp := b2i(value == 1) - b2i(prev == 1)
+		dDown := b2i(value == -1) - b2i(prev == -1)
+		if _, err := tx.Exec(`UPDATE posts SET up = up + ?, down = down + ?, score = score + ? - ?, mature_votes = mature_votes + ? WHERE id = ?`,
+			dUp, dDown, dUp, dDown, m-prevMature, postID); err != nil {
 			return VoteResult{}, err
 		}
 	}
-	var up, down, score int
-	if err := tx.QueryRow(`SELECT up, down, score FROM posts WHERE id = ?`, postID).Scan(&up, &down, &score); err != nil {
+	var up, down, score, matureVotes int
+	if err := tx.QueryRow(`SELECT up, down, score, mature_votes FROM posts WHERE id = ?`, postID).Scan(&up, &down, &score, &matureVotes); err != nil {
 		return VoteResult{}, err
 	}
 	// Visibility is monotonic: once public, always public.
-	if pub == 0 && rank.Revealed(up+down, thr) {
+	if pub == 0 && rank.Revealed(matureVotes, thr) {
 		pub = 1
 		if _, err := tx.Exec(`UPDATE posts SET score_public = 1, revealed_at = ? WHERE id = ?`, s.now(), postID); err != nil {
 			return VoteResult{}, err
@@ -221,7 +231,7 @@ func (s *Store) recomputeThreshold(day string) (int, error) {
 }
 
 func revealAtThreshold(tx *sql.Tx, thr int, now int64) error {
-	rows, err := tx.Query(`SELECT id, created_at, score FROM posts WHERE score_public = 0 AND status = 'visible' AND up + down >= ?`, thr)
+	rows, err := tx.Query(`SELECT id, created_at, score FROM posts WHERE score_public = 0 AND status = 'visible' AND mature_votes >= ?`, thr)
 	if err != nil {
 		return err
 	}

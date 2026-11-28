@@ -25,7 +25,7 @@ func TestPriorityRules(t *testing.T) {
 	if Priority(PriorityInput{Severity: 50, Weight: 1000, PriorKeep: true}) != 50 {
 		t.Fatal("prior keep")
 	}
-	if ReporterWeight(10) >= ReporterWeight(86400) {
+	if ReporterWeight(AgeTier(10)) >= ReporterWeight(AgeTier(86400)) {
 		t.Fatal("fresh tokens must weigh less")
 	}
 }

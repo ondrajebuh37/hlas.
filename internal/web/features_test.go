@@ -166,3 +166,52 @@ func readAll(r *http.Response) string {
 		}
 	}
 }
+
+func TestAnonymousPageCache(t *testing.T) {
+	e := newEnv(t)
+	anon := e.client()
+	_, first := anon.get("/")
+	_, second := anon.get("/")
+	if first != second {
+		t.Fatal("anonymous feed not served from cache")
+	}
+	// a new post invalidates immediately, even within the TTL
+	author := e.client()
+	id := author.publish("Čerstvý příspěvek")
+	if _, b := anon.get("/"); !strings.Contains(b, "Čerstvý příspěvek") {
+		t.Fatal("cache not invalidated by new post")
+	}
+	// readers with a cookie are never served the shared page: own vote shows at once
+	author.vote(id, "1", false)
+	if _, b := author.get("/"); !strings.Contains(b, `aria-pressed="true"`) {
+		t.Fatal("own vote missing")
+	}
+	// cached response is gzip when accepted, plain otherwise
+	req, _ := http.NewRequest("GET", e.ts.URL+"/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Content-Encoding") != "gzip" || resp.Header.Get("Cache-Control") != "private, no-cache" {
+		t.Fatalf("headers %v", resp.Header)
+	}
+}
+
+// Regression (review M2): junk query parameters must not create cache entries.
+func TestPageCacheIgnoresJunkParams(t *testing.T) {
+	e := newEnv(t)
+	c := e.client()
+	for i := 0; i < 50; i++ {
+		c.get(fmt.Sprintf("/?x=%d", i))
+	}
+	c.get("/")
+	c.get("/?razeni=relevantni")
+	e.srv.pages.mu.Lock()
+	n := len(e.srv.pages.m)
+	e.srv.pages.mu.Unlock()
+	if n != 2 {
+		t.Fatalf("cache entries %d, want 2", n)
+	}
+}

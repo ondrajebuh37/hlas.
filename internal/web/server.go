@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -59,6 +60,8 @@ type Server struct {
 	assetVer   string
 	mailer     *mod.Mailer
 	classifier mod.Classifier
+	pages      pageCache
+	base       *url.URL // parsed HLAS_BASE_URL, nil when not configured
 	log        *slog.Logger
 	now        func() time.Time
 }
@@ -83,6 +86,13 @@ func New(cfg Config, st *store.Store, secret []byte, mailer *mod.Mailer, classif
 	}
 	s := &Server{cfg: cfg, st: st, secret: secret, mailer: mailer, classifier: classifier, log: log, now: time.Now}
 	s.limits = newLimiter(func() time.Time { return s.now() })
+	if cfg.BaseURL != "" {
+		u, err := url.Parse(cfg.BaseURL)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("invalid HLAS_BASE_URL %q", cfg.BaseURL)
+		}
+		s.base = u
+	}
 	if err := s.loadAssets(); err != nil {
 		return nil, err
 	}
@@ -220,11 +230,13 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 
 func (s *Server) rateLimitAll(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := clientKey(r, s.cfg.TrustProxy)
-		if !s.limits.allow("req", ip) {
+		keys := clientKeys(r, s.cfg.TrustProxy)
+		if !s.limits.allowKeys("req", keys) {
 			retry := 60
-			if until, ok := s.limits.banned("req", ip); ok {
-				retry = int(until.Sub(s.now()).Seconds()) + 1
+			for _, k := range keys {
+				if until, ok := s.limits.banned("req", k); ok {
+					retry = max(retry, int(until.Sub(s.now()).Seconds())+1)
+				}
 			}
 			w.Header().Set("Retry-After", strconv.Itoa(retry))
 			http.Error(w, "Příliš mnoho požadavků. Zkuste to prosím později.", http.StatusTooManyRequests)
@@ -366,6 +378,9 @@ func (s *Server) classifyPending(ctx context.Context) {
 	for _, c := range cases {
 		body, url, _, err := s.st.TargetText(c.TargetType, c.TargetID)
 		if err != nil {
+			// Mark it, or this case would be retried forever and ten such
+			// cases would block the queue.
+			s.st.SetAI(c.ID, store.AIAssessment{Model: "error", Reason: "Obsah nelze načíst; posuďte ručně.", PromptVersion: mod.PromptVersion})
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, 90*time.Second)

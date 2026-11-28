@@ -19,8 +19,6 @@ import (
 // state-changing admin request needs the per-session CSRF token and a
 // same-origin Origin/Referer.
 
-const adminCookie = "ha"
-
 type ctxKey int
 
 const (
@@ -32,19 +30,19 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-		c, err := r.Cookie(adminCookie)
+		c, err := r.Cookie(s.adminCookie())
 		if err != nil {
 			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 			return
 		}
 		m, csrf, err := s.st.Session(auth.SHA256(c.Value))
 		if err != nil {
-			http.SetCookie(w, &http.Cookie{Name: adminCookie, Path: "/admin", MaxAge: -1})
+			http.SetCookie(w, &http.Cookie{Name: s.adminCookie(), Path: "/admin", MaxAge: -1, Secure: s.cfg.Production})
 			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 			return
 		}
 		if r.Method == http.MethodPost {
-			if sameOrigin(r) != originMatch || subtle.ConstantTimeCompare([]byte(r.PostFormValue("csrf")), []byte(csrf)) != 1 {
+			if s.sameOrigin(r) != originMatch || subtle.ConstantTimeCompare([]byte(r.PostFormValue("csrf")), []byte(csrf)) != 1 {
 				s.errorPage(w, r, http.StatusForbidden, "Neplatný CSRF token.")
 				return
 			}
@@ -73,7 +71,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// or the code was wrong, or that the account is locked.
 		s.render(w, r, status, "admin_login", Page{Title: "Přihlášení – hlas.", NoIndex: true, Data: "Přihlášení se nezdařilo."})
 	}
-	if !s.limits.allow("login", clientKey(r, s.cfg.TrustProxy)) {
+	if !s.allowIP(r, "login") {
 		fail(http.StatusTooManyRequests)
 		return
 	}
@@ -93,29 +91,41 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusUnauthorized)
 		return
 	}
-	if !auth.CheckPassword(m.PwHash, r.PostFormValue("heslo")) || !auth.CheckTOTP(m.TOTPSecret, r.PostFormValue("kod"), s.now()) {
-		s.st.LoginFailed(m.ID)
+	pwOK := auth.CheckPassword(m.PwHash, r.PostFormValue("heslo"))
+	step, codeOK := auth.MatchTOTP(m.TOTPSecret, r.PostFormValue("kod"), s.now())
+	if pwOK && codeOK {
+		// A code is single-use: a replay within its 90 s window fails.
+		if fresh, err := s.st.UseTOTPStep(m.ID, step); err != nil || !fresh {
+			codeOK = false
+		}
+	}
+	if !pwOK || !codeOK {
+		if err := s.st.LoginFailed(m.ID); err != nil {
+			s.log.Error("login failed counter", "err", err)
+		}
 		s.log.Warn("admin login failed", "moderator", m.Name)
 		fail(http.StatusUnauthorized)
 		return
 	}
-	s.st.LoginOK(m.ID)
+	if err := s.st.LoginOK(m.ID); err != nil {
+		s.log.Error("login ok", "err", err)
+	}
 	tok := auth.RandomToken(32)
 	if err := s.st.CreateSession(auth.SHA256(tok), m.ID, auth.RandomToken(32)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: tok, Path: "/admin", HttpOnly: true, Secure: s.cfg.Production,
+	http.SetCookie(w, &http.Cookie{Name: s.adminCookie(), Value: tok, Path: "/admin", HttpOnly: true, Secure: s.cfg.Production,
 		SameSite: http.SameSiteStrictMode, MaxAge: store.SessionMaxAge})
 	s.log.Info("admin login", "moderator", m.Name)
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(adminCookie); err == nil {
+	if c, err := r.Cookie(s.adminCookie()); err == nil {
 		s.st.DeleteSession(auth.SHA256(c.Value))
 	}
-	http.SetCookie(w, &http.Cookie{Name: adminCookie, Path: "/admin", MaxAge: -1, HttpOnly: true, Secure: s.cfg.Production, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: s.adminCookie(), Path: "/admin", MaxAge: -1, HttpOnly: true, Secure: s.cfg.Production, SameSite: http.SameSiteStrictMode})
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }
 

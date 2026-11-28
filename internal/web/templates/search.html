@@ -10,6 +10,6 @@
 <div class="feed">
 {{range .Posts}}{{template "post" (dict "P" . "Pg" $g "CSRF" $g.CSRF "Back" $.Data.Back)}}{{else}}<p class="empty">{{$g.T "search.none"}}</p>{{end}}
 </div>
-{{if .Next}}<nav class="pager" aria-label="Stránkování"><span></span><a href="{{.Next}}" rel="next">{{$g.T "nextpage"}}</a></nav>{{end}}
+{{if .Next}}<nav class="pager" aria-label="{{$g.T "paging"}}"><span></span><a href="{{.Next}}" rel="next">{{$g.T "nextpage"}}</a></nav>{{end}}
 {{end}}
 {{end}}{{end}}

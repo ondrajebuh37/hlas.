@@ -1,6 +1,6 @@
 {{define "post"}}{{$p := .P}}{{$g := .Pg}}
 <article class="post{{if $p.IsTest}} test{{end}}" id="p{{$p.ID}}">
-<p class="meta">{{if $p.Nickname}}<b>{{$p.Nickname}}</b> <span class="trip" title="#{{$p.Tripcode}}">#{{$p.Tripcode}}</span>{{else}}<span>{{$g.T "anon"}}</span>{{end}} · <a href="/p/{{$p.ID}}"><time datetime="{{iso $p.CreatedAt}}">{{$g.Ago $p.CreatedAt}}</time></a>{{if $p.IsTest}} · <b class="badge">{{$g.T "test"}}</b>{{end}}</p>
+<p class="meta">{{if $p.Nickname}}<b>{{$p.Nickname}}</b> <span class="trip" title="#{{$p.Tripcode}}">#{{$p.Tripcode}}</span>{{else}}<span>{{$g.T "anon"}}</span>{{end}} · <a href="/p/{{$p.ID}}"><time datetime="{{iso $p.CreatedAt}}">{{$g.Ago $p.CreatedAt}}</time></a>{{if $p.IsTest}} <b class="badge">{{$g.T "test"}}</b>{{end}}</p>
 {{if eq $p.Status "visible"}}
 <p class="body">{{body $p.Body}}</p>
 {{if $p.URL}}<p><a class="lnk" href="{{$p.URL}}" rel="nofollow ugc noopener noreferrer">{{$p.Domain}} ↗</a></p>{{end}}
@@ -51,7 +51,7 @@
 
 {{define "pager"}}{{$g := .Pg}}
 {{if or .Next (not .First)}}
-<nav class="pager" aria-label="Stránkování">
+<nav class="pager" aria-label="{{$g.T "paging"}}">
 {{if not .First}}<a href="{{.FirstURL}}">{{$g.T "first"}}</a>{{else}}<span></span>{{end}}
 {{if .Next}}<a href="{{.Next}}" rel="next">{{$g.T "older"}}</a>{{end}}
 </nav>

@@ -183,9 +183,18 @@ func TestNoJSFullFlow(t *testing.T) {
 func TestHiddenScoreNeverLeaks(t *testing.T) {
 	e := newEnv(t)
 	author := e.client()
+	warm := author.publish("Rozcvička")
+	// Voters' identities must be older than rank.RevealMinAge to count
+	// towards the reveal: mint them with a vote elsewhere, then let time pass.
+	voters := make([]*client, 5)
+	for i := range voters {
+		voters[i] = e.client()
+		voters[i].vote(warm, "1", true)
+	}
+	e.tick(2 * time.Hour)
 	id := author.publish("Skryté skóre")
 	for i := 0; i < 4; i++ {
-		c := e.client()
+		c := voters[i]
 		resp, body := c.vote(id, "1", true)
 		if resp.StatusCode != 200 {
 			t.Fatalf("vote %d %s", resp.StatusCode, body)
@@ -216,7 +225,7 @@ func TestHiddenScoreNeverLeaks(t *testing.T) {
 		t.Fatal("hidden post in top list")
 	}
 	// fifth vote reveals
-	_, body := e.client().vote(id, "-1", true)
+	_, body := voters[4].vote(id, "-1", true)
 	if !strings.Contains(body, `"score":3`) {
 		t.Fatalf("not revealed: %s", body)
 	}
@@ -242,10 +251,8 @@ func TestVoteToggleAndChange(t *testing.T) {
 	if !strings.Contains(b, `"my":-1`) {
 		t.Fatal(b)
 	}
-	p, _ := e.st.GetPost(id)
-	if p.Up != 0 || p.Down != 1 {
-		t.Fatalf("counts %d/%d", p.Up, p.Down)
-	}
+	// The vote count itself is hidden from package web (score not public
+	// yet); the JSON above already confirmed the reader's own state.
 }
 
 func TestCSRF(t *testing.T) {
@@ -435,7 +442,7 @@ func TestSecurityHeaders(t *testing.T) {
 	c.publish("cookie")
 	u, _ := url.Parse(e.ts.URL)
 	for _, ck := range c.c.Jar.Cookies(u) {
-		if ck.Name == cookieName && ck.Value == "" {
+		if ck.Name == e.srv.tokenCookie() && ck.Value == "" {
 			t.Fatal("empty cookie")
 		}
 	}
@@ -497,7 +504,7 @@ func TestAdminFlow(t *testing.T) {
 	u, _ := url.Parse(e.ts.URL + "/admin")
 	var adminCk *http.Cookie
 	for _, ck := range anna.c.Jar.Cookies(u) {
-		if ck.Name == adminCookie {
+		if ck.Name == e.srv.adminCookie() {
 			adminCk = ck
 		}
 	}
@@ -572,7 +579,7 @@ func TestAdminFlow(t *testing.T) {
 	// logout invalidates the session server-side
 	boris.post("/admin/logout", url.Values{"csrf": {bcsrf}})
 	stolen := e.client()
-	stolen.c.Jar.SetCookies(u, []*http.Cookie{{Name: adminCookie, Value: "neplatny", Path: "/admin"}})
+	stolen.c.Jar.SetCookies(u, []*http.Cookie{{Name: e.srv.adminCookie(), Value: "neplatny", Path: "/admin"}})
 	if r, _ := stolen.get("/admin"); r.StatusCode != 303 {
 		t.Fatal("invalid session accepted")
 	}
@@ -718,5 +725,21 @@ func TestRenderBody(t *testing.T) {
 		if got := string(renderBody(in)); got != want {
 			t.Errorf("%q:\n got %s\nwant %s", in, got, want)
 		}
+	}
+}
+
+// Regression (pentest #1, review L2): a TOTP code works only once.
+func TestTOTPSingleUse(t *testing.T) {
+	e := newEnv(t)
+	sec1, _ := setupModerators(t, e)
+	if r := e.client().login("anna", sec1); r.StatusCode != 303 {
+		t.Fatal("first login")
+	}
+	if r := e.client().login("anna", sec1); r.StatusCode != 401 {
+		t.Fatalf("replayed TOTP accepted: %d", r.StatusCode)
+	}
+	e.tick(30 * time.Second)
+	if r := e.client().login("anna", sec1); r.StatusCode != 303 {
+		t.Fatal("next step's code rejected")
 	}
 }

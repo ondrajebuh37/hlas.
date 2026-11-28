@@ -73,11 +73,13 @@ func scanComment(sc interface{ Scan(...any) error }) (*Comment, error) {
 	return &c, nil
 }
 
-// MaxComments shown on one post page; older discussion beyond this is paged.
+// MaxComments: a post page shows the newest MaxComments comments, oldest
+// first. Older ones are not shown (the page says how many were left out);
+// the newest must always be visible so a fresh comment's #anchor works.
 const MaxComments = 500
 
 func (s *Store) ListComments(postID int64) ([]*Comment, error) {
-	rows, err := s.r.Query(`SELECT `+commentCols+` FROM comments WHERE post_id = ? ORDER BY created_at, id LIMIT ?`, postID, MaxComments)
+	rows, err := s.r.Query(`SELECT * FROM (SELECT `+commentCols+` FROM comments WHERE post_id = ? ORDER BY created_at DESC, id DESC LIMIT ?) ORDER BY created_at, id`, postID, MaxComments)
 	if err != nil {
 		return nil, err
 	}
@@ -102,12 +104,24 @@ func (s *Store) GetComment(id int64) (*Comment, error) {
 }
 
 func (s *Store) DeleteOwnComment(id int64) error {
-	res, err := s.w.Exec(`UPDATE comments SET status='deleted', body='', nickname='', tripcode='' WHERE id = ? AND status='visible'`, id)
+	tx, err := s.w.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE comments SET status='deleted', body='', nickname='', tripcode='' WHERE id = ? AND status='visible'`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrState
 	}
+	if _, err := tx.Exec(`UPDATE posts SET comment_count = comment_count - 1 WHERE id = (SELECT post_id FROM comments WHERE id = ?)`, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.Checkpoint()
 	return nil
 }

@@ -107,22 +107,23 @@ func (s Set) Resolve(r *http.Request, geoHeader string) (Country, Source) {
 	return s.Default, SourceDefault
 }
 
+// mainCountry maps a bare language to its main country (de→DE, en→US).
+var mainCountry = map[string]string{"cs": "CZ", "sk": "SK", "pl": "PL", "de": "DE", "en": "US"}
+
 // fromLanguage maps "cs-CZ,cs;q=0.9,en;q=0.8" to the first enabled country.
-// Bare languages map to their main country (de→DE, en→US).
 func (s Set) fromLanguage(h string) (Country, bool) {
-	main := map[string]string{"cs": "CZ", "sk": "SK", "pl": "PL", "de": "DE", "en": "US"}
-	n := 0
-	for _, part := range strings.Split(h, ",") {
-		if n++; n > 8 { // bound the work on hostile headers
-			break
-		}
-		tag := strings.TrimSpace(strings.SplitN(part, ";", 2)[0])
+	// Look at the first 8 entries only: bounded work on hostile headers.
+	for n := 0; n < 8 && h != ""; n++ {
+		var part string
+		part, h, _ = strings.Cut(h, ",")
+		tag, _, _ := strings.Cut(part, ";")
+		tag = strings.TrimSpace(tag)
 		lang, region, _ := strings.Cut(tag, "-")
 		lang = strings.ToLower(lang)
 		if cc, ok := ByCode(region); ok && cc.Lang == lang && s.enabled[cc.Code] {
 			return cc, true
 		}
-		if code, ok := main[lang]; ok && s.enabled[code] {
+		if code, ok := mainCountry[lang]; ok && s.enabled[code] {
 			return byCode[code], true
 		}
 	}

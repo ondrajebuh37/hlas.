@@ -19,6 +19,10 @@ CREATE TABLE posts (
     up            INTEGER NOT NULL DEFAULT 0,
     down          INTEGER NOT NULL DEFAULT 0,
     score         INTEGER NOT NULL DEFAULT 0,  -- up - down, always maintained, only shown when public
+    -- Votes from identities at least rank.RevealMinAge old. Only these count
+    -- towards revealing the score, so freshly minted identities cannot force
+    -- an early reveal (see ALGORITHM.md 3.5).
+    mature_votes  INTEGER NOT NULL DEFAULT 0,
     score_public  INTEGER NOT NULL DEFAULT 0,  -- 1 once the threshold has been reached; never reset
     revealed_at   INTEGER,
     hot           REAL    NOT NULL,            -- rank.Hot with effective score
@@ -46,6 +50,11 @@ CREATE TABLE post_tags (
     post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     country    TEXT    NOT NULL,
     created_at INTEGER NOT NULL,
+    -- HMAC(secret, "trend" | browser token | tag | UTC day): trending counts
+    -- distinct authors per tag per day, so one browser cannot push a tag by
+    -- posting repeatedly. Links only same-tag posts of one browser within
+    -- one day; nothing across tags or days.
+    trend_key  BLOB    NOT NULL,
     PRIMARY KEY (tag, post_id)
 ) WITHOUT ROWID;
 CREATE INDEX post_tags_feed  ON post_tags(country, tag, created_at DESC, post_id DESC);
@@ -58,6 +67,7 @@ CREATE TABLE votes (
     post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     voter_key  BLOB    NOT NULL,
     value      INTEGER NOT NULL CHECK (value IN (-1, 1)),
+    mature     INTEGER NOT NULL DEFAULT 0, -- 1 bit: identity was ≥ RevealMinAge old when voting
     created_at INTEGER NOT NULL,
     PRIMARY KEY (post_id, voter_key)
 ) WITHOUT ROWID;
@@ -128,6 +138,7 @@ CREATE TABLE cases (
 );
 CREATE UNIQUE INDEX cases_one_active ON cases(target_type, target_id) WHERE status IN ('open','appealed');
 CREATE INDEX cases_queue ON cases(status, priority DESC, created_at);
+CREATE INDEX cases_target ON cases(target_type, target_id, decided_at);
 
 CREATE TABLE reports (
     id            INTEGER PRIMARY KEY,
@@ -137,7 +148,10 @@ CREATE TABLE reports (
     -- reporter_key = HMAC(secret, browser token | target). Deduplicates reports
     -- from one browser on one target without linking its other reports.
     reporter_key  BLOB    NOT NULL,
-    reporter_age  INTEGER NOT NULL, -- age of the browser token in seconds at report time
+    -- Coarse age of the reporting browser identity: 0 = under 1 h, 1 = under
+    -- 1 day, 2 = older. Never raw seconds: created_at minus an exact age would
+    -- equal the token's issue time and link all reports of one browser.
+    reporter_tier INTEGER NOT NULL CHECK (reporter_tier IN (0,1,2)),
     contact       TEXT    NOT NULL DEFAULT '', -- optional, only for formal notices; purged after retention
     created_at    INTEGER NOT NULL,
     UNIQUE (case_id, reporter_key)
@@ -153,7 +167,8 @@ CREATE TABLE moderators (
     created_at  INTEGER NOT NULL,
     disabled    INTEGER NOT NULL DEFAULT 0,
     failed_logins INTEGER NOT NULL DEFAULT 0,
-    locked_until  INTEGER NOT NULL DEFAULT 0
+    locked_until  INTEGER NOT NULL DEFAULT 0,
+    totp_step     INTEGER NOT NULL DEFAULT 0 -- last accepted TOTP time step: codes are single-use
 );
 
 CREATE TABLE admin_sessions (
