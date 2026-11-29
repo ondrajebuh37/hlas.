@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/store"
+	"hlas/internal/store"
 )
 
 // pageCache holds fully rendered, pre-compressed feed pages for readers

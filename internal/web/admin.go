@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/hlas-cz/hlas/internal/auth"
-	"github.com/hlas-cz/hlas/internal/mod"
-	"github.com/hlas-cz/hlas/internal/store"
+	"hlas/internal/auth"
+	"hlas/internal/mod"
+	"hlas/internal/store"
 )
 
 // Admin authentication: name + password (PBKDF2) + TOTP code. Sessions are

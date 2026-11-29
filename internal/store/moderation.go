@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/mod"
+	"hlas/internal/mod"
 )
 
 type NewReport struct {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/locale"
+	"hlas/internal/locale"
 )
 
 // An IP sending more than BanThreshold requests a minute is refused for

@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/locale"
-	"github.com/hlas-cz/hlas/internal/mod"
-	"github.com/hlas-cz/hlas/internal/store"
+	"hlas/internal/locale"
+	"hlas/internal/mod"
+	"hlas/internal/store"
 )
 
 //go:embed templates/*.html
@@ -82,7 +82,7 @@ func New(cfg Config, st *store.Store, secret []byte, mailer *mod.Mailer, classif
 		cfg.Countries = locale.NewSet("CZ")
 	}
 	if cfg.SourceURL == "" {
-		cfg.SourceURL = "https://github.com/hlas-cz/hlas"
+		cfg.SourceURL = "https://github.com/ondrajebuh37/hlas."
 	}
 	s := &Server{cfg: cfg, st: st, secret: secret, mailer: mailer, classifier: classifier, log: log, now: time.Now}
 	s.limits = newLimiter(func() time.Time { return s.now() })

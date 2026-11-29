@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/locale"
-	"github.com/hlas-cz/hlas/internal/mod"
-	"github.com/hlas-cz/hlas/internal/store"
+	"hlas/internal/locale"
+	"hlas/internal/mod"
+	"hlas/internal/store"
 )
 
 type pageTemplate struct{ t *template.Template }

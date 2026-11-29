@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/rank"
+	"hlas/internal/rank"
 )
 
 type Post struct {

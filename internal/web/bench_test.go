@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/hlas-cz/hlas/internal/store"
+	"hlas/internal/store"
 )
 
 // Benchmarks bypass rate limiting to measure raw handler throughput.

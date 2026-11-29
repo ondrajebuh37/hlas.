@@ -26,11 +26,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/auth"
-	"github.com/hlas-cz/hlas/internal/locale"
-	"github.com/hlas-cz/hlas/internal/mod"
-	"github.com/hlas-cz/hlas/internal/store"
-	"github.com/hlas-cz/hlas/internal/web"
+	"hlas/internal/auth"
+	"hlas/internal/locale"
+	"hlas/internal/mod"
+	"hlas/internal/store"
+	"hlas/internal/web"
 )
 
 var version = "dev"
@@ -269,7 +269,7 @@ func seedTest() error {
 		{"", "Jaký máte názor na čtyřdenní pracovní týden? Zajímají mě zkušenosti, ne ideologie. #ekonomika", ""},
 		{"Petr", "Programy #ANO, #ODS i #SPD k bydlení doporučuji číst v originále, ne ve shrnutích.", ""},
 		{"", "Dnešní zápas byl napínavý do poslední minuty. #sport", ""},
-		{"tester", "Zdrojový kód je veřejný, algoritmus si může zkontrolovat kdokoli.", "https://github.com/hlas-cz/hlas"},
+		{"tester", "Zdrojový kód je veřejný, algoritmus si může zkontrolovat kdokoli.", "https://github.com/ondrajebuh37/hlas."},
 		{"", "Má smysl zavést povinné volby? Argumenty pro i proti prosím. #politika", ""},
 		{"Eva", "Víkendový tip: knihovny často nabízejí e-knihy zdarma. #kultura", ""},
 		{"", "Tohle se nevykoná: <script>alert(1)</script> <b>tučně?</b> #bezpecnost", ""},

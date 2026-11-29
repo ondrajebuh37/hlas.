@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/auth"
-	"github.com/hlas-cz/hlas/internal/mod"
-	"github.com/hlas-cz/hlas/internal/store"
+	"hlas/internal/auth"
+	"hlas/internal/mod"
+	"hlas/internal/store"
 )
 
 type env struct {

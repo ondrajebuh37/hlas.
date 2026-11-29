@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/rank"
+	"hlas/internal/rank"
 )
 
 type clock struct{ t time.Time }

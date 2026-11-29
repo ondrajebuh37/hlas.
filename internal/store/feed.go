@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/hlas-cz/hlas/internal/rank"
+	"hlas/internal/rank"
 )
 
 // Sort orders. Every one is content-neutral and identical for every reader.

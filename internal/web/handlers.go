@@ -10,10 +10,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/hlas-cz/hlas/internal/locale"
-	"github.com/hlas-cz/hlas/internal/mod"
-	"github.com/hlas-cz/hlas/internal/rank"
-	"github.com/hlas-cz/hlas/internal/store"
+	"hlas/internal/locale"
+	"hlas/internal/mod"
+	"hlas/internal/rank"
+	"hlas/internal/store"
 )
 
 const perPage = 30

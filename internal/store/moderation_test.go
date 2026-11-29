@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hlas-cz/hlas/internal/mod"
+	"hlas/internal/mod"
 )
 
 func report(t *testing.T, s *Store, target int64, cat, who string, age int64) ReportOutcome {

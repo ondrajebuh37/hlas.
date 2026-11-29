@@ -1,4 +1,4 @@
-module github.com/hlas-cz/hlas
+module hlas
 
 go 1.26.0
 

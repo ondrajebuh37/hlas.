@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/hlas-cz/hlas/internal/rank"
+	"hlas/internal/rank"
 )
 
 // VoteResult is what the voter may learn after voting: their own vote and,
