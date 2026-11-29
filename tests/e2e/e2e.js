@@ -60,10 +60,12 @@ async function check(name, fn) {
     await p.goto(postURL);
     const before = p.url();
     await p.click('.post .down');
-    await p.waitForFunction(() => document.querySelector('.post .down').getAttribute('aria-pressed') === 'true');
+    // waitForSelector, not waitForFunction: the page's strict CSP (no
+    // 'unsafe-eval') rightly blocks evaluated strings.
+    await p.waitForSelector('.post .down[aria-pressed="true"]');
     assert.strictEqual(p.url(), before);
     await p.click('.post .down'); // same button again removes the vote
-    await p.waitForFunction(() => document.querySelector('.post .down').getAttribute('aria-pressed') === 'false');
+    await p.waitForSelector('.post .down[aria-pressed="false"]');
     assert.deepStrictEqual(errors, []);
     await ctx.close();
   });
