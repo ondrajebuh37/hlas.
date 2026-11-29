@@ -1,8 +1,6 @@
 module hlas
 
-go 1.26.0
-
-toolchain go1.26.11
+go 1.26.11
 
 require modernc.org/sqlite v1.63.0
 
