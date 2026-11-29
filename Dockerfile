@@ -1,5 +1,5 @@
 # hlas. — static Go binary in a minimal non-root image (~15 MB).
-FROM golang:1.26-alpine AS build
+FROM golang:1.26.11-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
