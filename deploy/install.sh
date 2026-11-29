@@ -28,8 +28,20 @@ fi
 install -m 644 deploy/hlas.service /etc/systemd/system/hlas.service
 systemctl daemon-reload && systemctl enable --now hlas
 
-# Caddy for automatic HTTPS
+# Oracle's Ubuntu images block everything except SSH in iptables; open the
+# web ports (the cloud security list must allow them too).
+if command -v iptables >/dev/null && ! iptables -C INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT 2>/dev/null; then
+  iptables -I INPUT 5 -p tcp -m multiport --dports 80,443 -j ACCEPT
+  command -v netfilter-persistent >/dev/null && netfilter-persistent save || true
+fi
+
+# Caddy for automatic HTTPS, from the official repository: distribution
+# packages can be too old for post-quantum key exchange (needs Caddy >= 2.10).
 if ! command -v caddy >/dev/null; then
+  apt-get update
+  apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl gnupg
+  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt > /etc/apt/sources.list.d/caddy-stable.list
   apt-get update && apt-get install -y caddy
 fi
 sed "s/hlas.example.cz/$DOMAIN/" deploy/Caddyfile > /etc/caddy/Caddyfile

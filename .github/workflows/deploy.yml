@@ -7,7 +7,7 @@
 #   DEPLOY_HOST     server IP or hostname
 #   DEPLOY_USER     SSH user with sudo (e.g. ubuntu)
 #   DEPLOY_SSH_KEY  private key for that user (create a dedicated key pair)
-#   DEPLOY_KNOWN_HOSTS  output of `ssh-keyscan -t ed25519 <host>` (pins the server key)
+#   DEPLOY_KNOWN_HOSTS  (optional, recommended) output of `ssh-keyscan -t ed25519 <host>`
 # and the repository variable DEPLOY_ARCH = arm64 (Oracle Ampere) or amd64.
 # The server must have been set up once with deploy/install.sh.
 name: Deploy
@@ -62,7 +62,8 @@ jobs:
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          else ssh-keyscan -t ed25519 "$HOST" > ~/.ssh/known_hosts 2>/dev/null; fi
           scp -i ~/.ssh/id_deploy hlas "$USER@$HOST:/tmp/hlas.new"
           # Backup first, then swap the binary and restart; roll back if the
           # health check fails.

@@ -1,0 +1,64 @@
+# One-time server setup, started by hand: Actions → "Setup server" → Run workflow.
+# Installs hlas, Caddy (automatic HTTPS), backups and the firewall rules on a
+# fresh Ubuntu server, e.g. Oracle Cloud Always Free (Ampere, arm64).
+#
+# Needs the same secrets as deploy.yml: DEPLOY_HOST, DEPLOY_USER,
+# DEPLOY_SSH_KEY and optionally DEPLOY_KNOWN_HOSTS. Without a domain the site
+# gets a free HTTPS address <ip>.sslip.io (a public DNS service that maps the
+# name to the IP inside it; no registration).
+name: Setup server
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Doména (prázdné = <IP>.sslip.io)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=${{ vars.DEPLOY_ARCH || 'arm64' }} \
+            go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_SHA::7}" -o hlas ./cmd/hlas
+      - name: ssh setup
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          test -n "$HOST" || { echo "::error::Chybí secret DEPLOY_HOST"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          if [ -n "$KNOWN" ]; then
+            printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          else
+            # First contact without a pinned key: trust on first use and print
+            # the fingerprint so it can be compared with the Oracle console.
+            ssh-keyscan -t ed25519 "$HOST" > ~/.ssh/known_hosts 2>/dev/null
+            echo "::warning::Server key not pinned. Fingerprint:"; ssh-keygen -lf ~/.ssh/known_hosts
+          fi
+      - name: install
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          DOMAIN_IN: ${{ inputs.domain }}
+        run: |
+          DOMAIN="${DOMAIN_IN:-$HOST.sslip.io}"
+          case "$DOMAIN" in *[!A-Za-z0-9.-]*) echo "::error::Neplatná doména"; exit 1;; esac
+          ssh -i ~/.ssh/id_deploy "$USER@$HOST" 'rm -rf ~/hlas-setup && mkdir -p ~/hlas-setup'
+          scp -i ~/.ssh/id_deploy -r hlas deploy "$USER@$HOST:hlas-setup/"
+          ssh -i ~/.ssh/id_deploy "$USER@$HOST" "cd ~/hlas-setup && sudo DOMAIN=$DOMAIN sh deploy/install.sh ./hlas"
+          sleep 5
+          curl -fsS --retry 6 --retry-delay 10 "https://$DOMAIN/healthz" && echo
+          echo "### hlas. běží: https://$DOMAIN" >> "$GITHUB_STEP_SUMMARY"
