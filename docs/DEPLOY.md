@@ -103,7 +103,17 @@ Spolu s databází zálohujte `/etc/hlas/env` (obsahuje `HLAS_SECRET`; bez něj 
 
 Migrace (`internal/store/migrations/*.sql`) se aplikují automaticky při startu v transakci. Před aktualizací vždy udělejte zálohu.
 
-## Aktualizace
+## Automatické nasazení z GitHubu (CI/CD)
+
+GitHub Actions web nehostují (úlohy běží max. 6 h a provoz serveru zakazují podmínky), ale umí ho po každém úspěšném CI nahrát na váš server: `.github/workflows/deploy.yml`. Postup:
+
+1. Server jednou připravte podle návodu výše (`deploy/install.sh`).
+2. Vytvořte samostatný SSH klíč: `ssh-keygen -t ed25519 -f hlas-deploy -N ""`, veřejnou část přidejte na server do `~/.ssh/authorized_keys`.
+3. V repozitáři: Settings → Secrets and variables → Actions → přidejte `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (obsah `hlas-deploy`) a `DEPLOY_KNOWN_HOSTS` (výstup `ssh-keyscan -t ed25519 IP`); proměnnou `DEPLOY_ARCH` = `arm64`.
+
+Každý push do `main` pak: CI otestuje → sestaví binárku → záloha DB → výměna binárky → restart → kontrola `/healthz`; když selže, automaticky se vrátí předchozí verze. Bez nastavených secrets se krok přeskočí.
+
+## Aktualizace ručně
 
 ```sh
 make build-arm64 && scp dist/hlas-linux-arm64 ubuntu@IP:/tmp/

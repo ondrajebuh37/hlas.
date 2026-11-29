@@ -1,0 +1,79 @@
+# Continuous deployment to your own server (e.g. Oracle Cloud Always Free).
+# GitHub Actions cannot host the site itself; this job builds hlas after CI
+# passes and installs it on the server over SSH.
+#
+# Inactive until you add these repository secrets (Settings → Secrets and
+# variables → Actions):
+#   DEPLOY_HOST     server IP or hostname
+#   DEPLOY_USER     SSH user with sudo (e.g. ubuntu)
+#   DEPLOY_SSH_KEY  private key for that user (create a dedicated key pair)
+#   DEPLOY_KNOWN_HOSTS  output of `ssh-keyscan -t ed25519 <host>` (pins the server key)
+# and the repository variable DEPLOY_ARCH = arm64 (Oracle Ampere) or amd64.
+# The server must have been set up once with deploy/install.sh.
+name: Deploy
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: check configuration
+        id: cfg
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          if [ -z "$HOST" ]; then
+            echo "DEPLOY_HOST not set – skipping deployment."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-go@v5
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          go-version-file: go.mod
+      - name: build
+        if: steps.cfg.outputs.skip != 'true'
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=${{ vars.DEPLOY_ARCH || 'arm64' }} \
+            go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_SHA::7}" -o hlas ./cmd/hlas
+      - name: install on server
+        if: steps.cfg.outputs.skip != 'true'
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          scp -i ~/.ssh/id_deploy hlas "$USER@$HOST:/tmp/hlas.new"
+          # Backup first, then swap the binary and restart; roll back if the
+          # health check fails.
+          ssh -i ~/.ssh/id_deploy "$USER@$HOST" 'set -e
+            sudo /usr/local/bin/hlas-backup
+            sudo cp /usr/local/bin/hlas /usr/local/bin/hlas.prev
+            sudo install -m 755 /tmp/hlas.new /usr/local/bin/hlas
+            sudo systemctl restart hlas
+            sleep 2
+            if ! curl -fsS http://127.0.0.1:8080/healthz; then
+              sudo install -m 755 /usr/local/bin/hlas.prev /usr/local/bin/hlas
+              sudo systemctl restart hlas
+              echo "health check failed – rolled back"; exit 1
+            fi'
