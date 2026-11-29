@@ -10,8 +10,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - name: gofmt
@@ -21,6 +21,7 @@ jobs:
       - name: govulncheck (known vulnerabilities in Go + dependencies)
         uses: golang/govulncheck-action@v1
         with:
+          go-version-input: ""
           go-version-file: go.mod
       - name: unit and integration tests
         run: go test -race -count=1 ./...
@@ -33,11 +34,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: install playwright
@@ -51,11 +52,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: docker build
         run: docker build -t hlas .
       - name: smoke test
         run: |
-          docker run -d --name h -p 8080:8080 hlas
+          docker run -d --name hlas-smoke -p 8080:8080 hlas
           sleep 2
-          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8080/healthz || { docker logs hlas-smoke; exit 1; }
